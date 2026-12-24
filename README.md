@@ -1,16 +1,16 @@
 # Result Sheet Generator
 
-ASP.NET Core **MVC** (.NET 10) + **SQL Server** (EF Core, code first) + ASP.NET Core Identity + ClosedXML + Gemini.
+ASP.NET Core **MVC** (.NET 10) + **SQLite** (EF Core, code first) + ASP.NET Core Identity + ClosedXML + Gemini.
 
 A teacher describes a course once (template), then enters students and marks by typing, pasting, attaching a list or **speaking**. The Department sheet, OBE sheet and an Excel workbook with live formulas are generated.
 
 ## Set up (once)
 
-1. **SQL Server.** The default connection string in `appsettings.json` uses LocalDB, which SSMS 22 can open as `(localdb)\MSSQLLocalDB`:
+1. **SQLite.** The default connection string in `appsettings.json` uses a database file:
    ```
-   Server=(localdb)\MSSQLLocalDB;Database=ResultSheetGenerator;Trusted_Connection=True;TrustServerCertificate=True
+   Data Source=resultsheets.db
    ```
-   For SQL Server Express use `Server=.\SQLEXPRESS;...`. Keep your own value out of git with user-secrets:
+   Keep a different database path out of git with user-secrets:
    `dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<your string>"`
 
 2. **Create the tables (code first).**
@@ -19,7 +19,7 @@ A teacher describes a course once (template), then enters students and marks by 
    dotnet ef migrations add InitialCreate
    dotnet ef database update
    ```
-   Then refresh `Databases` in SSMS. (If you skip this, the app creates the tables from the model on first start. Do not mix the two: if you start the app first and add migrations later, drop the database once, then run the commands above.) After changing a class in `Entities/`, run `dotnet ef migrations add <Name>`; the app applies pending migrations at startup.
+   (If you skip this, the app creates the tables from the model on first start.) After changing a class in `Entities/`, run `dotnet ef migrations add <Name>`; the app applies pending migrations at startup.
 
 3. **Gemini (assistant + voice cleanup).** Get a free key at https://aistudio.google.com/app/apikey, then:
    ```
@@ -40,7 +40,7 @@ A teacher describes a course once (template), then enters students and marks by 
 
 | Area | Now |
 |---|---|
-| Storage | SQL Server through EF Core. Entities in `Entities/`, `AppDbContext` in `Data/`. JSON files and `App_Data` are gone (old JSON data is not imported). |
+| Storage | SQLite through EF Core. Entities in `Entities/`, `AppDbContext` in `Data/`. JSON files and `App_Data` are gone (old JSON data is not imported). |
 | Accounts | Sign up, log in, log out, Google login. Everything is scoped to the signed-in teacher. Lockout after 5 wrong passwords. |
 | Marks weighting | A section's items can add up to more or less than its marks; they are weighted automatically (four 10-mark quizzes in a 10-mark section count 2.5 each). Applied in `Calculator`, the preview and the Excel formulas (Input sheet: *Marks distribution* table and *Scale factor* row). OBE percentages are unaffected. |
 | Assistant | Minimisable sidebar on the result page. Gemini returns operations (add/update/remove student, set/clear marks, sort); the grid shows them in yellow and the teacher accepts or undoes (undo works for several steps back). Chat history is stored per sheet, and the assistant is told what it did and what you accepted or undid. Accepts pasted lists and CSV/XLSX/TXT/PDF/photo attachments. |

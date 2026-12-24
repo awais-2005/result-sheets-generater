@@ -36,6 +36,8 @@ appsettings.*.local.json
 *.ldf
 *.sqlite
 *.db
+*.db-shm
+*.db-wal
 
 # OS files
 .DS_Store

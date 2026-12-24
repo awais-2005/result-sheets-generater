@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ResultSheetGenerator.Data;
 
@@ -31,26 +31,18 @@ public static class ErrorMessages
                 return (409, "This sheet was changed in another tab or window. Reload the page to get the latest version.", "");
         }
 
-        var sql = FindSql(ex);
-        if (sql != null)
+        var sqlite = FindSqlite(ex);
+        if (sqlite != null)
         {
-            switch (sql.Number)
-            {
-                case 208: // invalid object name: tables not created yet
-                    return (503, "The database tables are missing. Create them with `dotnet ef database update` (see the README), then reload.", DbKind);
-                case 4060: // cannot open database
-                case 18456: // login failed
-                    return (503, "SQL Server refused the connection or the database is missing. Check ConnectionStrings:DefaultConnection in appsettings.json.", DbKind);
-                case 2601:
-                case 2627:
-                    return (409, "That value already exists. Change it and try again.", "");
-                case -2: // timeout
-                    return (503, "SQL Server took too long to answer. Try again in a moment.", DbKind);
-                default:
-                    if (sql.Number is 53 or 2 or 233 or 258 or 1225 or 10060 or 10061 or 40 or 64 || sql.Message.Contains("network-related"))
-                        return (503, "The app could not reach SQL Server. Start SQL Server (or LocalDB) and check ConnectionStrings:DefaultConnection in appsettings.json.", DbKind);
-                    return (500, $"The database reported an error (SQL error {sql.Number}). Nothing was lost; try again.", "");
-            }
+            if (sqlite.SqliteErrorCode == 19)
+                return (409, "That value already exists. Change it and try again.", "");
+            if (sqlite.SqliteErrorCode is 5 or 6)
+                return (503, "The SQLite database is busy or locked. Try again in a moment.", DbKind);
+            if (sqlite.SqliteErrorCode == 1 &&
+                (sqlite.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase) ||
+                 sqlite.Message.Contains("readonly", StringComparison.OrdinalIgnoreCase)))
+                return (503, "The database is missing or not writable. Check resultsheets.db and ConnectionStrings:DefaultConnection in appsettings.json.", DbKind);
+            return (500, $"The database reported an error ({sqlite.SqliteErrorCode}). Nothing was lost; try again.", "");
         }
 
         if (ex is DbUpdateException)
@@ -61,10 +53,10 @@ public static class ErrorMessages
 
     private const string Generic = "Something went wrong on the server. Nothing you entered was lost. Try again; if it keeps happening, check the server log.";
 
-    private static SqlException? FindSql(Exception? ex)
+    private static SqliteException? FindSqlite(Exception? ex)
     {
         for (var e = ex; e != null; e = e.InnerException)
-            if (e is SqlException s) return s;
+            if (e is SqliteException s) return s;
         return null;
     }
 }

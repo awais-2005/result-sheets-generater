@@ -8,7 +8,20 @@ using ResultSheetGenerator.Data;
 using ResultSheetGenerator.Entities;
 using ResultSheetGenerator.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = Directory.GetCurrentDirectory()
+});
+
+builder.Configuration.Sources.Clear();
+
+builder.Configuration
+    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+    .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json",
+                 optional: true, reloadOnChange: false)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args);
 
 // ------------------------------------------------------------------ database (MySQL, code first)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")

@@ -13,7 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 // ------------------------------------------------------------------ database (SQL Server, code first)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing from appsettings.json.");
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
+builder.Services.AddDbContext<AppDbContext>(options => options.UseMySQL(connectionString));
 builder.Services.AddScoped<TemplateStore>();
 builder.Services.AddScoped<ResultStore>();
 

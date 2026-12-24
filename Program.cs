@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,13 @@ using ResultSheetGenerator.Entities;
 using ResultSheetGenerator.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 // ------------------------------------------------------------------ database (SQLite, code first)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -113,6 +121,8 @@ builder.Services
     });
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 // ------------------------------------------------------------------ create / update the database at startup
 // With migrations (dotnet ef migrations add InitialCreate) the pending ones are applied; without any, the tables are created from the model.

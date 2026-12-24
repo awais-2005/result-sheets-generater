@@ -10,7 +10,7 @@ using ResultSheetGenerator.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ------------------------------------------------------------------ database (SQL Server, code first)
+// ------------------------------------------------------------------ database (MySQL, code first)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing from appsettings.json.");
 builder.Services.AddDbContext<AppDbContext>(options => options.UseMySQL(connectionString));
@@ -128,7 +128,7 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         // Keep the app running so the browser can show a clear message instead of a crashed server.
-        log.LogError(ex, "Could not create or update the database. Check that SQL Server is running and that ConnectionStrings:DefaultConnection in appsettings.json is correct.");
+        log.LogError(ex, "Could not create or update the database. Check that MySQL is running and that ConnectionStrings:DefaultConnection in appsettings.json is correct.");
     }
 }
 

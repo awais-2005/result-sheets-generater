@@ -3,7 +3,7 @@ using ResultSheetGenerator.Models;
 
 namespace ResultSheetGenerator.Entities;
 
-// These classes are the database model (code first). `dotnet ef migrations add` turns them into SQL Server tables.
+// These classes are the database model (code first). `dotnet ef migrations add` turns them into database tables.
 // The plain classes in /Models are what the browser sends and receives; Data/Mapping.cs converts between the two.
 
 public class ApplicationUser : IdentityUser

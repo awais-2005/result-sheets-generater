@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.Data.SqlClient;
+using MySql.Data.MySqlClient;
 using Microsoft.EntityFrameworkCore;
 using ResultSheetGenerator.Data;
 
@@ -31,25 +31,26 @@ public static class ErrorMessages
                 return (409, "This sheet was changed in another tab or window. Reload the page to get the latest version.", "");
         }
 
-        var sql = FindSql(ex);
-        if (sql != null)
+        var mysql = FindMySql(ex);
+        if (mysql != null)
         {
-            switch (sql.Number)
+            switch (mysql.Number)
             {
-                case 208: // invalid object name: tables not created yet
+                case 1146: // table doesn't exist
                     return (503, "The database tables are missing. Create them with `dotnet ef database update` (see the README), then reload.", DbKind);
-                case 4060: // cannot open database
-                case 18456: // login failed
-                    return (503, "SQL Server refused the connection or the database is missing. Check ConnectionStrings:DefaultConnection in appsettings.json.", DbKind);
-                case 2601:
-                case 2627:
+                case 1044: // access denied for database
+                case 1045: // access denied for user
+                case 1049: // unknown database
+                    return (503, "MySQL refused the connection or the database is missing. Check ConnectionStrings:DefaultConnection in appsettings.json.", DbKind);
+                case 1062: // duplicate entry
                     return (409, "That value already exists. Change it and try again.", "");
-                case -2: // timeout
-                    return (503, "SQL Server took too long to answer. Try again in a moment.", DbKind);
+                case 1205: // lock wait timeout
+                case 3024: // query execution timeout
+                    return (503, "MySQL took too long to answer. Try again in a moment.", DbKind);
                 default:
-                    if (sql.Number is 53 or 2 or 233 or 258 or 1225 or 10060 or 10061 or 40 or 64 || sql.Message.Contains("network-related"))
-                        return (503, "The app could not reach SQL Server. Start SQL Server (or LocalDB) and check ConnectionStrings:DefaultConnection in appsettings.json.", DbKind);
-                    return (500, $"The database reported an error (SQL error {sql.Number}). Nothing was lost; try again.", "");
+                    if (mysql.Number is 1042 or 2002 or 2003 or 2005 or 2013 or 2055)
+                        return (503, "The app could not reach MySQL. Check that the MySQL server is running and that ConnectionStrings:DefaultConnection in appsettings.json is correct.", DbKind);
+                    return (500, $"The database reported an error (MySQL error {mysql.Number}). Nothing was lost; try again.", "");
             }
         }
 
@@ -61,10 +62,10 @@ public static class ErrorMessages
 
     private const string Generic = "Something went wrong on the server. Nothing you entered was lost. Try again; if it keeps happening, check the server log.";
 
-    private static SqlException? FindSql(Exception? ex)
+    private static MySqlException? FindMySql(Exception? ex)
     {
         for (var e = ex; e != null; e = e.InnerException)
-            if (e is SqlException s) return s;
+            if (e is MySqlException mysql) return mysql;
         return null;
     }
 }

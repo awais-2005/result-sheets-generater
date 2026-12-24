@@ -100,7 +100,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             e.ToTable("StudentMarks");
             e.HasKey(m => new { m.StudentId, m.ItemId });
             e.HasOne(m => m.Student).WithMany(s => s.Marks).HasForeignKey(m => m.StudentId).OnDelete(DeleteBehavior.Cascade);
-            // NoAction: SQL Server rejects a second cascade path (Student and Item both lead here).
+            // NoAction avoids cascading through both Student and Item to StudentMark.
             e.HasOne(m => m.Item).WithMany().HasForeignKey(m => m.ItemId).OnDelete(DeleteBehavior.NoAction);
         });
 

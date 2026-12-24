@@ -21,7 +21,7 @@ public class ErrorController : Controller
             403 => ("You do not have access to this", "This page belongs to another account."),
             413 => ("That upload is too large", "Send smaller files and try again."),
             503 when kind == ErrorMessages.DbKind => ("The database is not reachable",
-                "The app could not talk to SQL Server. Start SQL Server (or LocalDB), check ConnectionStrings:DefaultConnection in appsettings.json, then reload. If the tables do not exist yet, run dotnet ef database update."),
+                "The app could not talk to MySQL. Check that the MySQL server is running and that ConnectionStrings:DefaultConnection in appsettings.json is correct, then reload. If the tables do not exist yet, run dotnet ef database update."),
             _ => ("Something went wrong", "The server hit an unexpected problem. Nothing you entered was lost. Try again; if it keeps happening, check the server log for the reference below.")
         };
 

@@ -1,0 +1,89 @@
+@model SheetsViewModel
+@{
+    ViewData["Title"] = "Result sheets";
+    ViewData["Page"] = "sheets";
+}
+<div class="page-head">
+  <div>
+    <h1>Result sheets</h1>
+    <p class="lede">Continue a sheet you are working on, or start a new one from a template.</p>
+  </div>
+  @if (Model.Templates.Count > 0)
+  {
+    <a class="btn primary" asp-controller="Templates" asp-action="New">New template</a>
+  }
+</div>
+
+@if (Model.Results.Count > 0)
+{
+  <section class="group">
+    <h2>Continue</h2>
+    <div class="card-grid">
+      @foreach (var r in Model.Results)
+      {
+        <article class="tile">
+          <div>
+            <h3>@r.Title</h3>
+            <p class="muted">@(string.IsNullOrEmpty(r.Subject) ? "No subject set" : r.Subject)</p>
+          </div>
+          <div class="tile-foot">
+            <span class="chip">@r.Students @(r.Students == 1 ? "student" : "students")</span>
+            <div class="tile-actions">
+              <form method="post" asp-controller="Results" asp-action="Delete" asp-route-id="@r.Id"
+                    data-confirm="Delete this result sheet and all its marks?" data-confirm-title="Delete “@r.Title”?" data-confirm-button="Delete sheet">
+                <button class="btn sm ghost danger" type="submit">Delete</button>
+              </form>
+              <a class="btn sm primary" asp-controller="Results" asp-action="Edit" asp-route-id="@r.Id">Open</a>
+            </div>
+          </div>
+        </article>
+      }
+    </div>
+  </section>
+}
+
+<section class="group">
+  <h2>Templates</h2>
+  @if (Model.Templates.Count > 0)
+  {
+    <div class="card-grid">
+      @foreach (var t in Model.Templates)
+      {
+        <article class="tile">
+          <div>
+            <h3>@t.Name</h3>
+            <p class="muted">@(string.IsNullOrEmpty(t.Subject) ? "No subject set" : t.Subject)</p>
+          </div>
+          <div class="tile-foot">
+            <div class="tile-actions">
+              <a class="btn sm ghost" asp-controller="Templates" asp-action="Edit" asp-route-id="@t.Id">Edit</a>
+              <form method="post" asp-controller="Templates" asp-action="Duplicate" asp-route-id="@t.Id">
+                <button class="btn sm ghost" type="submit">Duplicate</button>
+              </form>
+              <form method="post" asp-controller="Templates" asp-action="Delete" asp-route-id="@t.Id"
+                    data-confirm="Result sheets already made from it keep their own copy." data-confirm-title="Delete “@t.Name”?" data-confirm-button="Delete template">
+                <button class="btn sm ghost danger" type="submit">Delete</button>
+              </form>
+            </div>
+            <form method="post" asp-controller="Templates" asp-action="Use" asp-route-id="@t.Id" data-use>
+              <input type="hidden" name="title" value="@t.Name">
+              <button class="btn sm primary" type="submit">Use template</button>
+            </form>
+          </div>
+        </article>
+      }
+    </div>
+  }
+  else
+  {
+    <div class="empty-state">
+      <h3>Create your first template</h3>
+      <p>A template stores the course details, CLOs, and assessments you reuse every semester.</p>
+      <a class="btn primary" asp-controller="Templates" asp-action="New">New template</a>
+    </div>
+  }
+</section>
+
+@section Scripts {
+  <script src="~/js/sheets.js"></script>
+}

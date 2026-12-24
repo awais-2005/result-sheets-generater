@@ -1,0 +1,12 @@
+@model EditorViewModel
+@{
+    ViewData["Title"] = "Result sheet";
+    ViewData["Page"] = "result";
+}
+<div id="app" data-id="@Model.Id"><p class="muted">Loading…</p></div>
+<div id="assistant-root"></div>
+
+@section Scripts {
+  <script src="~/js/result-editor.js"></script>
+  <script src="~/js/assistant.js"></script>
+}

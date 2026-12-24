@@ -1,0 +1,10 @@
+@{
+    ViewData["Title"] = "No access";
+    ViewData["Page"] = "error";
+}
+<section class="notice-page">
+  <p class="code">403</p>
+  <h1>You do not have access to this</h1>
+  <p class="lede">This page belongs to another account. Go back to your own result sheets.</p>
+  <div class="actions"><a class="btn primary" asp-controller="Home" asp-action="Sheets">Go to result sheets</a></div>
+</section>

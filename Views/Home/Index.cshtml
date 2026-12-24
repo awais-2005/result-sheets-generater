@@ -1,0 +1,71 @@
+@{
+    ViewData["Title"] = "Enter marks once";
+    ViewData["Page"] = "landing";
+    var signedIn = User.Identity?.IsAuthenticated == true;
+}
+<section class="hero">
+  <div class="hero-copy">
+    <h1>Say the marks. Get the result sheets.</h1>
+    <p class="lede">Describe your course once, then type, paste or dictate each student's marks. The department sheet, the OBE sheet and the Excel workbook are built for you, with live formulas.</p>
+    <div class="actions">
+      @if (signedIn)
+      {
+        <a class="btn primary lg" asp-controller="Home" asp-action="Sheets">Open my result sheets</a>
+      }
+      else
+      {
+        <a class="btn primary lg" asp-controller="Account" asp-action="Register">Create a free account</a>
+      }
+      <a class="textlink" href="#how">See how it works</a>
+    </div>
+  </div>
+
+  <div class="demo" aria-hidden="true">
+    <figure class="say">
+      <figcaption>Teacher, speaking</figcaption>
+      <p>“Roll <b>2258035</b>, Ayesha Siddiqui. Quiz one <b>8</b>, assignment one <b>12</b>, mid term <b>20</b>.”</p>
+    </figure>
+    <div class="sheet s-in">
+      <div class="sheet-tab">Input <span>the only sheet you edit</span></div>
+      <table class="mini">
+        <tr><th class="l">Name</th><th>Quiz 1<small>/10</small></th><th>Assign. 1<small>/15</small></th><th>Mid<small>/25</small></th><th>Final<small>/50</small></th></tr>
+        <tr><td class="l">Hamza Tariq</td><td>6</td><td>10</td><td>17</td><td>34</td></tr>
+        <tr class="fresh"><td class="l">Ayesha Siddiqui</td><td class="new">8</td><td class="new">12</td><td class="new">20</td><td></td></tr>
+      </table>
+      <div class="review"><span>3 marks added for Ayesha</span><span class="pill">Undo</span><span class="pill ok">Accept</span></div>
+    </div>
+    <div class="sheet s-dept">
+      <div class="sheet-tab">Department <span>generated</span></div>
+      <table class="mini">
+        <tr><th class="l">Name</th><th>Eval<small>/25</small></th><th>Mid<small>/25</small></th><th>End<small>/50</small></th><th>Total</th><th>Grade</th></tr>
+        <tr><td class="l">Hamza Tariq</td><td>16</td><td>17</td><td>34</td><td>67</td><td><span class="grade">B3</span></td></tr>
+        <tr><td class="l">Maryam Noor</td><td>23</td><td>22</td><td>44</td><td>89</td><td><span class="grade">A2</span></td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="steps" id="how">
+  <h2>From blank template to finished workbook</h2>
+  <ol>
+    <li><h3>Describe the course once</h3>
+      <p>Course details, CLOs, and every quiz, assignment and exam question. Four quizzes of 10 marks in a 10-mark section? They are weighted to 10 for you. Save it as a template and reuse it each semester.</p></li>
+    <li><h3>Enter marks your way</h3>
+      <p>Type into the grid, paste or upload a class list, or just speak. The assistant turns it into rows; you check the change, then accept or undo it.</p></li>
+    <li><h3>Download the workbook</h3>
+      <p>Input, Department, OBE and Grading sheets arrive in one Excel file. Change a mark later and every total, grade and CLO result updates by itself.</p></li>
+  </ol>
+</section>
+
+<section class="rules">
+  <dl>
+    <div><dt>Grades come from the rounded total</dt>
+      <dd>Totals are rounded half up, then matched against the department grade scale from F to A1.</dd></div>
+    <div><dt>Skipped is not zero</dt>
+      <dd>A blank mark leaves both the score and the maximum out of the OBE maths, so an absent student is not penalised in CLO attainment.</dd></div>
+    <div><dt>OBE weights are calculated for you</dt>
+      <dd>Each assessment type's weight inside a CLO comes from its maximum marks. Override any of them when your course needs it.</dd></div>
+    <div><dt>Private to your account</dt>
+      <dd>Templates, sheets and chat history are stored under your login. Other teachers cannot see them.</dd></div>
+  </dl>
+</section>

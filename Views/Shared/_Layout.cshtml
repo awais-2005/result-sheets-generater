@@ -1,0 +1,71 @@
+@using System.Security.Claims
+@inject Microsoft.AspNetCore.Identity.UserManager<ResultSheetGenerator.Entities.ApplicationUser> UserManager
+@{
+    var current = ViewData["Page"] as string ?? "";
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var displayName = User.FindFirstValue(ClaimTypes.Name) ?? "";
+    if (signedIn)
+    {
+        var u = await UserManager.GetUserAsync(User);
+        displayName = string.IsNullOrWhiteSpace(u?.FullName) ? (u?.Email ?? "Account") : u!.FullName;
+    }
+    var picture = User.FindFirstValue("picture");
+    var initial = displayName.Length > 0 ? displayName.Substring(0, 1).ToUpperInvariant() : "?";
+    var toast = TempData["Toast"] as string;
+    var toastType = TempData["ToastType"] as string ?? "info";
+}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>@ViewData["Title"] · Result Sheet Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="~/css/style.css">
+</head>
+<body data-page="@current">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="top">
+    <a asp-controller="Home" asp-action="Index" class="brand" aria-label="Result Sheet Generator home">
+      <svg class="brand-mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+        <rect width="24" height="24" rx="6" fill="#047857"/>
+        <path d="M6 8h12M6 12h12M6 16h7" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+        <path d="m14.5 16.2 1.6 1.6 3-3.4" stroke="#FDE047" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>
+      <span>Result Sheet Generator</span>
+    </a>
+    <nav aria-label="Main">
+      @if (signedIn)
+      {
+        <a asp-controller="Home" asp-action="Sheets" class="@(current == "sheets" ? "on" : "")">Result sheets</a>
+        <details class="user-menu">
+          <summary aria-label="Account menu"><span class="avatar" aria-hidden="true">@(initial)@if (!string.IsNullOrEmpty(picture)){<img src="@picture" alt="" referrerpolicy="no-referrer" onerror="this.remove()">}</span><span class="user-name">@displayName</span></summary>
+          <div class="menu-pop">
+            <p class="muted">@User.Identity!.Name</p>
+            <form method="post" asp-controller="Account" asp-action="Logout">
+              <button class="btn sm block" type="submit">Sign out</button>
+            </form>
+          </div>
+        </details>
+      }
+      else if (current != "auth")
+      {
+        <a asp-controller="Account" asp-action="Login">Log in</a>
+      }
+    </nav>
+  </header>
+  <main id="content">
+    @RenderBody()
+  </main>
+
+  <div id="toasts" class="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+  @if (!string.IsNullOrEmpty(toast))
+  {
+    <div id="flash" hidden data-type="@toastType" data-message="@toast"></div>
+  }
+  <script src="~/js/common.js"></script>
+  @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

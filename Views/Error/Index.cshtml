@@ -1,0 +1,18 @@
+@model ErrorViewModel
+@{
+    ViewData["Title"] = Model.Title;
+    ViewData["Page"] = "error";
+}
+<section class="notice-page">
+  <p class="code">@Model.Status</p>
+  <h1>@Model.Title</h1>
+  <p class="lede">@Model.Message</p>
+  <div class="actions">
+    <a class="btn primary" asp-controller="Home" asp-action="Sheets">Go to result sheets</a>
+    <button class="btn" type="button" onclick="history.length > 1 ? history.back() : location.assign('/')">Go back</button>
+  </div>
+  @if (Model.Status >= 500)
+  {
+    <p class="hint">Reference for the server log: @Model.TraceId</p>
+  }
+</section>

@@ -1,0 +1,42 @@
+
+# Build output
+bin/
+obj/
+out/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Visual Studio Code
+.vscode/
+
+# Rider
+.idea/
+*.sln.iml
+
+# NuGet
+*.nupkg
+packages/
+
+# Logs
+*.log
+
+# Local configuration and secrets
+appsettings.Local.json
+appsettings.*.local.json
+.env
+.env.*
+
+# Local databases
+*.mdf
+*.ldf
+*.sqlite
+*.db
+
+# OS files
+.DS_Store
+Thumbs.db

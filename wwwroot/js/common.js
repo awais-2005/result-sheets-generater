@@ -3,13 +3,100 @@
 // Shared helpers, loaded on every page: escaping, the api() wrapper, toasts and dialogs.
 
 const app = document.getElementById('app');
-const KINDS = ['Quiz', 'Assignment', 'Project', 'Presentation', 'Mid', 'Final'];
-const KIND_LABEL = { Quiz: 'Quiz', Assignment: 'Assignment', Project: 'Project', Presentation: 'Presentation', Mid: 'Mid question', Final: 'Final question' };
+const KINDS = ['Quiz', 'Assignment', 'Project', 'Presentation', 'Mid', 'Final', 'LabTask', 'OpenEnded', 'LabFinal'];
+const KIND_LABEL = { Quiz: 'Quiz', Assignment: 'Assignment', Project: 'Project', Presentation: 'Presentation', Mid: 'Mid question', Final: 'Final question', LabTask: 'Lab task', OpenEnded: 'Open ended lab', LabFinal: 'Final lab' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => (Number.isInteger(v) ? v : Math.round(v * 100) / 100);
-const group = k => (k === 'Mid' ? 'Mid' : k === 'Final' ? 'Final' : 'Internal');
-const kindName = k => (k === 'Mid' ? 'Mid term' : k === 'Final' ? 'Final term' : k);
+const group = k => (k === 'Mid' || k === 'OpenEnded' ? 'Mid' : k === 'Final' || k === 'LabFinal' ? 'Final' : 'Internal');
+const kindName = k => ({ Mid: 'Mid term', Final: 'Final term', LabTask: 'Lab tasks', OpenEnded: 'Open ended / project', LabFinal: 'Final lab' }[k] || k);
+
+// ------------------------------------------------------------------ results maths
+
+/** Mirror of Services/Calculator.cs for one course template T (with T.lab when a lab is linked). */
+function sheetMaths(T) {
+  const r9 = v => Math.round(v * 1e9) / 1e9;
+  const r2 = v => Math.round(v * 100) / 100;
+  const round0 = v => Math.floor(v + 0.5);
+  const finite = v => v !== null && v !== undefined && v !== '' && Number.isFinite(+v);
+  const LAB = T.isLab ? T : T.lab || null;
+  const allItems = part => part.clos.flatMap(c => c.items);
+  const entered = (marks, item) => marks[item.id] !== undefined && marks[item.id] !== null && marks[item.id] !== '';
+
+  function scaleOf(part, kind) {
+    const sm = part.sectionMarks || {};
+    if (!(kind in sm)) return 1;
+    const raw = allItems(part).filter(i => i.kind === kind).reduce((a, i) => a + i.max, 0);
+    return raw > 0 ? sm[kind] / raw : 1;
+  }
+  /** Items counting towards a CLO with their share: a lab's open ended work is split between the CLOs. */
+  function cloItems(part, c) {
+    if (!part.isLab) return c.items.map(item => ({ item, share: 1 }));
+    const own = c.items.filter(i => i.kind !== 'OpenEnded').map(item => ({ item, share: 1 }));
+    let takers = part.clos.filter(x => x.items.some(i => i.kind !== 'OpenEnded'));
+    if (!takers.length) takers = part.clos;
+    if (takers.includes(c))
+      allItems(part).filter(i => i.kind === 'OpenEnded').forEach(item => own.push({ item, share: 1 / takers.length }));
+    return own;
+  }
+  function kindWeight(c, list, kind) {
+    if (c.kindWeights && kind in c.kindWeights) return c.kindWeights[kind];
+    const total = list.reduce((a, x) => a + x.item.max * x.share, 0);
+    if (total <= 0) return 0;
+    return r2(list.filter(x => x.item.kind === kind).reduce((a, x) => a + x.item.max * x.share, 0) / total * 100);
+  }
+  function passMark() {
+    const band = [...(T.grades || [])].sort((a, b) => a.minTotal - b.minTotal)
+      .find(b => String(b.grade || '').trim().toUpperCase() !== 'F' && b.minTotal > 0);
+    return band ? band.minTotal : 50;
+  }
+  const gradeFor = total => [...(T.grades || [])].sort((a, b) => a.minTotal - b.minTotal)
+    .reduce((g, b) => (total >= b.minTotal ? b.grade : g), 'F');
+
+  /** Total, section totals, CLO and PLO results of one part (theory or lab). */
+  function evaluatePart(part, marks, prefix) {
+    const get = i => entered(marks, i) ? +marks[i.id] : 0;
+    const sum = list => r9(list.reduce((a, i) => a + get(i) * scaleOf(part, i.kind), 0));
+    const total = sum(allItems(part));
+    const sections = {};
+    for (const g of ['Internal', 'Mid', 'Final']) sections[g] = sum(allItems(part).filter(i => group(i.kind) === g));
+    const clos = part.clos.map(c => {
+      let weighted = 0;
+      const list = cloItems(part, c);
+      for (const k of [...new Set(list.map(x => x.item.kind))]) {
+        const taken = list.filter(x => x.item.kind === k && entered(marks, x.item));
+        const den = taken.reduce((a, x) => a + x.item.max * x.share, 0);
+        const numr = taken.reduce((a, x) => a + get(x.item) * x.share, 0);
+        weighted += (den > 0 ? numr / den * 100 : 0) / 100 * kindWeight(c, list, k);
+      }
+      return { no: c.no, label: prefix + 'CLO ' + c.no, plo: String(c.plo || '').trim(), empty: list.length === 0, weighted: round0(weighted) };
+    });
+    const plos = {};
+    for (const p of [...new Set(clos.map(c => c.plo).filter(Boolean))]) {
+      const v = clos.filter(c => c.plo === p).map(c => c.weighted);
+      plos[prefix + p] = round0(v.reduce((a, b) => a + b, 0) / v.length);
+    }
+    return { total, sections, clos, plos };
+  }
+
+  /** Total, CLO and PLO results for one student's marks; with a lab, the total is the course total. */
+  function evaluate(marks) {
+    const main = evaluatePart(T, marks, '');
+    let total = main.total;
+    let clos = main.clos;
+    const plos = { ...main.plos };
+    let lab = null;
+    if (!T.isLab && LAB) {
+      lab = evaluatePart(LAB, marks, 'Lab ');
+      total = r9(main.total * (100 - T.labShare) / 100 + lab.total * T.labShare / 100);
+      clos = clos.concat(lab.clos);
+      Object.assign(plos, lab.plos);
+    }
+    return { total, rounded: round0(total), clos, plos, theory: T.isLab ? null : main, lab: T.isLab ? main : lab };
+  }
+
+  return { r9, r2, round0, finite, entered, passMark, gradeFor, evaluate };
+}
 
 // ------------------------------------------------------------------ errors from the server
 

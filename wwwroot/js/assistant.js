@@ -54,6 +54,7 @@
               <li><b>Enter marks.</b> One mark, a whole column, or "full marks" for one student or everyone. Fill all empty cells with 0 (or any value).</li>
               <li><b>Change marks in bulk.</b> Add or subtract marks or a percent of the maximum, or scale by a factor, for everyone, one student, one item or one type such as all quizzes. Marks never go below 0 or above the maximum.</li>
               <li><b>Make students pass.</b> Raises every assessment by the same percent of its maximum, as little as needed, until the overall total, every CLO, every PLO, or all of them reach the pass mark. You can set your own percentage or cap the increase.</li>
+              <li><b>Work with the lab.</b> For a course with a lab, say <i>lab</i> or <i>theory</i> to limit a change, or name a lab task.</li>
               <li><b>Sort and clean.</b> By roll, name or total marks. Clear a column, a student, or the whole sheet.</li>
               <li><b>Answer questions.</b> Who failed, who has no marks, who missed CLO 2, class average, top students.</li>
             </ul>
@@ -206,66 +207,17 @@
 
     const label = s => s.name || s.roll || 'a student';
 
-    // ------------------------------------------------------------------ results maths
-    // Mirror of Services/Calculator.cs. It is only used to plan "make pass" changes and to sort by total;
-    // the numbers the teacher sees on the Results tab still come from the server.
+    // results maths is shared with the hover summary (common.js)
     const T = ctx.r.template;
-    const KIND_LIST = ['Quiz', 'Assignment', 'Project', 'Presentation', 'Mid', 'Final'];
-    const r9 = v => Math.round(v * 1e9) / 1e9;
-    const r2 = v => Math.round(v * 100) / 100;
-    const round0 = v => Math.floor(v + 0.5);
-    const finite = v => v !== null && v !== undefined && v !== '' && Number.isFinite(+v);
-    const allItems = () => T.clos.flatMap(c => c.items);
-
-    function scaleOf(kind) {
-      const sm = T.sectionMarks || {};
-      if (!(kind in sm)) return 1;
-      const raw = allItems().filter(i => i.kind === kind).reduce((a, i) => a + i.max, 0);
-      return raw > 0 ? sm[kind] / raw : 1;
-    }
-    function kindWeight(c, kind) {
-      if (c.kindWeights && kind in c.kindWeights) return c.kindWeights[kind];
-      const total = c.items.reduce((a, i) => a + i.max, 0);
-      if (total <= 0) return 0;
-      return r2(c.items.filter(i => i.kind === kind).reduce((a, i) => a + i.max, 0) / total * 100);
-    }
-    function passMark() {
-      const band = [...(T.grades || [])].sort((a, b) => a.minTotal - b.minTotal)
-        .find(b => String(b.grade || '').trim().toUpperCase() !== 'F' && b.minTotal > 0);
-      return band ? band.minTotal : 50;
-    }
-    const entered = (marks, item) => marks[item.id] !== undefined && marks[item.id] !== null && marks[item.id] !== '';
-
-    /** Total, CLO and PLO results for one student's marks. */
-    function evaluate(marks) {
-      const scale = {};
-      KIND_LIST.forEach(k => scale[k] = scaleOf(k));
-      const get = i => entered(marks, i) ? +marks[i.id] : 0;
-      const total = r9(allItems().reduce((a, i) => a + get(i) * scale[i.kind], 0));
-      const clos = T.clos.map(c => {
-        let weighted = 0;
-        for (const k of [...new Set(c.items.map(i => i.kind))]) {
-          const taken = c.items.filter(i => i.kind === k && entered(marks, i));
-          const den = taken.reduce((a, i) => a + i.max, 0);
-          const numr = taken.reduce((a, i) => a + get(i), 0);
-          weighted += (den > 0 ? numr / den * 100 : 0) / 100 * kindWeight(c, k);
-        }
-        return { no: c.no, plo: String(c.plo || '').trim(), empty: c.items.length === 0, weighted: round0(weighted) };
-      });
-      const plos = {};
-      for (const p of [...new Set(clos.map(c => c.plo).filter(Boolean))]) {
-        const v = clos.filter(c => c.plo === p).map(c => c.weighted);
-        plos[p] = round0(v.reduce((a, b) => a + b, 0) / v.length);
-      }
-      return { total, rounded: round0(total), clos, plos };
-    }
+    const KIND_LIST = KINDS;
+    const { r9, r2, round0, finite, entered, passMark, evaluate } = sheetMaths(T);
 
     /** What still falls short for the chosen target. Empty array = passes. */
     function shortfalls(ev, target, th) {
       const out = [];
       const cloTh = th ?? T.cloThreshold;
       if (target === 'overall' || target === 'all') if (ev.rounded < (th ?? passMark())) out.push('overall');
-      if (target === 'clo' || target === 'all') ev.clos.filter(c => !c.empty && c.weighted < cloTh).forEach(c => out.push('CLO ' + c.no));
+      if (target === 'clo' || target === 'all') ev.clos.filter(c => !c.empty && c.weighted < cloTh).forEach(c => out.push(c.label));
       if (target === 'plo' || target === 'all') Object.entries(ev.plos).filter(([, v]) => v < cloTh).forEach(([p]) => out.push(p));
       return out;
     }
@@ -283,9 +235,12 @@
         const it = findItem(op.item);
         if (!it) { warnScope(`There is no item called "${op.item}".`); return null; }
         items = [it];
+      } else if (op.kind && ['theory', 'lab'].includes(norm(op.kind))) {
+        items = ctx.items.filter(x => x.part === norm(op.kind)).map(x => x.item);
+        if (!items.length) { warnScope(`This sheet has no ${norm(op.kind)} items.`); return null; }
       } else if (op.kind) {
         const k = KIND_LIST.find(x => x.toLowerCase() === norm(op.kind));
-        if (!k) { warnScope(`"${op.kind}" is not an assessment type. Use Quiz, Assignment, Project, Presentation, Mid or Final.`); return null; }
+        if (!k) { warnScope(`"${op.kind}" is not an assessment type. Use Quiz, Assignment, Project, Presentation, Mid, Final, LabTask, OpenEnded, LabFinal, theory or lab.`); return null; }
         items = items.filter(i => i.kind === k);
         if (!items.length) { warnScope(`This sheet has no ${k} items.`); return null; }
       }
@@ -314,8 +269,8 @@
         ctx.hl.add(s.cid + '|' + item.id);
       }
 
-      function setFull(s, itemName) {
-        const list = itemName ? [findItem(itemName)] : ctx.items.map(x => x.item);
+      function setFull(s, itemName, only) {
+        const list = itemName ? [findItem(itemName)] : only || ctx.items.map(x => x.item);
         if (itemName && !list[0]) return warn(`There is no item called "${itemName}".`);
         for (const item of list) {
           if (s.marks[item.id] === item.max) continue;
@@ -342,14 +297,16 @@
             break;
           }
           case 'set_full_marks': {
+            const only = op.kind && !op.item ? scopeOf({ kind: op.kind }) : null;
+            if (op.kind && !op.item && !only) break;
             if (!op.roll && !op.name) {
               if (!ctx.r.students.length) warn('There are no students yet, so nobody got full marks.');
-              for (const s of ctx.r.students) setFull(s, op.item);
+              for (const s of ctx.r.students) setFull(s, op.item, only?.items);
               break;
             }
             const f = findStudent(op.roll, op.name);
             if (f.err) { warn(`Could not give full marks: ${f.err}.`); break; }
-            setFull(f.s, op.item);
+            setFull(f.s, op.item, only?.items);
             break;
           }
           case 'update_student': {
@@ -385,7 +342,9 @@
             }
             const one = op.item ? findItem(op.item) : null;
             if (op.item && !one) { warn(`There is no item called "${op.item}".`); break; }
-            const items = one ? [one] : ctx.items.map(x => x.item);
+            const scoped = !one && op.kind ? scopeOf({ kind: op.kind }) : null;
+            if (!one && op.kind && !scoped) break;
+            const items = one ? [one] : scoped ? scoped.items : ctx.items.map(x => x.item);
             if (!targets.length) warn('There are no students yet.');
             for (const s of targets) for (const item of items)
               if (s.marks[item.id] === undefined || s.marks[item.id] === null || s.marks[item.id] === '') setMark(s, item.name, op.mark);
@@ -490,8 +449,10 @@
             }
             const item = op.item ? findItem(op.item) : null;
             if (op.item && !item) { warn(`There is no item called "${op.item}".`); break; }
+            const scoped = !item && op.kind ? scopeOf({ kind: op.kind }) : null;
+            if (!item && op.kind && !scoped) break;
             for (const s of targets) {
-              const ids = item ? [item.id] : Object.keys(s.marks);
+              const ids = item ? [item.id] : scoped ? scoped.items.map(i => i.id) : Object.keys(s.marks);
               for (const id of ids) if (s.marks[id] !== undefined) { delete s.marks[id]; out.cleared++; }
             }
             break;

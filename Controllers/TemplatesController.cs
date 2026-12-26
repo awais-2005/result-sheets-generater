@@ -13,7 +13,7 @@ public class TemplatesController : Controller
     public TemplatesController(TemplateStore templates) => _templates = templates;
 
     [HttpGet("new")]
-    public IActionResult New() => View("Editor", new EditorViewModel(null));
+    public IActionResult New([FromQuery] bool lab = false) => View("Editor", new EditorViewModel(null, lab));
 
     [HttpGet("{id:guid}/edit")]
     public async Task<IActionResult> Edit(Guid id)

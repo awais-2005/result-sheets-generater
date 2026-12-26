@@ -3,7 +3,7 @@
     ViewData["Title"] = Model.Id == null ? "New template" : "Edit template";
     ViewData["Page"] = "template";
 }
-<div id="app" data-id="@Model.Id"><p class="muted">Loading…</p></div>
+<div id="app" data-id="@Model.Id" data-lab="@(Model.Lab ? "1" : "")"><p class="muted">Loading…</p></div>
 
 @section Scripts {
   <script src="~/js/template-editor.js"></script>

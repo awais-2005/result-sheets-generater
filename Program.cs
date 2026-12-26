@@ -21,7 +21,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 // ------------------------------------------------------------------ database (SQLite, code first)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing from appsettings.json.");
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddDbContext<AppDbContext>(options => options
+    .UseSqlite(connectionString)
+    // New columns are added by SchemaUpgrade below, so a database that has migrations still starts.
+    .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 builder.Services.AddScoped<TemplateStore>();
 builder.Services.AddScoped<ResultStore>();
 
@@ -134,6 +137,7 @@ using (var scope = app.Services.CreateScope())
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         if (db.Database.GetMigrations().Any()) db.Database.Migrate();
         else db.Database.EnsureCreated();
+        SchemaUpgrade.Apply(db);
     }
     catch (Exception ex)
     {

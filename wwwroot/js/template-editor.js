@@ -7,9 +7,10 @@
 // (four 10-mark quizzes in a 10-mark section: each quiz counts for 2.5).
 
 const SECTIONS = ['Quiz', 'Assignment', 'Project', 'Mid', 'Final'];
-const SECTION_LABEL = { Quiz: 'Quizzes', Assignment: 'Assignments', Project: 'Project', Presentation: 'Presentation', Mid: 'Mid term', Final: 'Final term' };
-const ITEM_WORD = { Quiz: 'quiz', Assignment: 'assignment', Project: 'project', Presentation: 'presentation', Mid: 'mid question', Final: 'final question' };
-const ITEM_PREFIX = { Quiz: 'Quiz', Assignment: 'Assignment', Project: 'Project', Presentation: 'Presentation', Mid: 'Mid Q', Final: 'Final Q' };
+const LAB_SECTIONS = ['LabTask', 'OpenEnded', 'LabFinal'];
+const SECTION_LABEL = { Quiz: 'Quizzes', Assignment: 'Assignments', Project: 'Project', Presentation: 'Presentation', Mid: 'Mid term', Final: 'Final term', LabTask: 'Lab tasks', OpenEnded: 'Open ended lab / project', LabFinal: 'Final lab' };
+const ITEM_WORD = { Quiz: 'quiz', Assignment: 'assignment', Project: 'project', Presentation: 'presentation', Mid: 'mid question', Final: 'final question', LabTask: 'lab task', OpenEnded: 'open ended lab', LabFinal: 'final lab item' };
+const ITEM_PREFIX = { Quiz: 'Quiz', Assignment: 'Assignment', Project: 'Project', Presentation: 'Presentation', Mid: 'Mid Q', Final: 'Final Q', LabTask: 'Lab Task', OpenEnded: 'Open Ended Lab', LabFinal: 'Final Lab' };
 const TOTAL_MARKS = 100;
 
 const blankTemplate = () => ({
@@ -21,8 +22,24 @@ const blankTemplate = () => ({
   evalWeight: 25, midWeight: 25, finalWeight: 50, cloThreshold: 50,
   sectionMarks: { Quiz: 10, Assignment: 10, Project: 5, Mid: 25, Final: 50 },
   clos: [{ no: 1, plo: '', items: [], kindWeights: {} }],
-  grades: []
+  grades: [], isLab: false, labShare: 25
 });
+
+/** A ready-made lab in the department's shape: 3 CLOs with 4 lab tasks each (60), open ended lab (15), final lab (25). */
+function blankLab(course) {
+  const item = (kind, name, max) => ({ id: '', kind, name, max });
+  const clos = [0, 1, 2].map(c => ({ no: c + 1, plo: '', kindWeights: {},
+    items: [1, 2, 3, 4].map(n => item('LabTask', `Lab Task ${c * 4 + n}`, 5)) }));
+  clos[0].items.push(item('OpenEnded', 'Open Ended Lab', 15));
+  clos[2].items.push(item('LabFinal', 'Final Lab', 25));
+  const lab = { ...blankTemplate(), isLab: true, sectionMarks: { LabTask: 60, OpenEnded: 15, LabFinal: 25 }, clos,
+    evalWeight: 60, midWeight: 15, finalWeight: 25 };
+  if (course) {
+    for (const f of ['university', 'faculty', 'department', 'className', 'semester', 'batch', 'session', 'subject', 'crHrs']) lab[f] = course[f];
+    lab.name = course.name ? `${course.name} Lab` : '';
+  }
+  return lab;
+}
 
 const kindsOf = c => KINDS.filter(k => c.items.some(i => i.kind === k));
 
@@ -34,12 +51,21 @@ function autoWeight(c, k) {
 }
 
 async function templateEditor(id) {
-  const t = id ? await api.get('/api/templates/' + id) : blankTemplate();
-  if (!t.clos.length) t.clos.push({ no: 1, plo: '', items: [], kindWeights: {} });
-  t.clos.forEach(c => { c.kindWeights = c.kindWeights || {}; });
+  const main = id ? await api.get('/api/templates/' + id) : app.dataset.lab ? blankLab() : blankTemplate();
+  const tidy = x => {
+    if (!x.clos.length) x.clos.push({ no: 1, plo: '', items: [], kindWeights: {} });
+    x.clos.forEach(c => { c.kindWeights = c.kindWeights || {}; });
+    return x;
+  };
+  tidy(main);
+  if (main.lab) tidy(main.lab);
+  const labTemplates = main.isLab ? [] : await api.get('/api/templates/labs');
+  let hasLab = !!main.lab;
+  let asCopy = false;
+  let t = main;            // the template being edited on screen: the course, or its lab
 
   // Templates saved before sections existed: take each section's marks from the items already in it.
-  if (!t.sectionMarks || !Object.keys(t.sectionMarks).length) {
+  if (!t.isLab && (!t.sectionMarks || !Object.keys(t.sectionMarks).length)) {
     t.sectionMarks = {};
     KINDS.forEach(k => {
       t.sectionMarks[k] = t.clos.reduce((a, c) => a + c.items.filter(i => i.kind === k).reduce((b, i) => b + (+i.max || 0), 0), 0);
@@ -63,31 +89,60 @@ async function templateEditor(id) {
   /** Marks of the department total that one raw mark of this section is worth. */
   const scaleOf = k => { const raw = assigned(k); return raw > 0 ? sectionMarks(k) / raw : 0; };
   // Presentation is no longer offered for new templates, but older templates may still use it.
-  const sections = () => (countKind('Presentation') || sectionMarks('Presentation') ? ['Quiz', 'Assignment', 'Project', 'Presentation', 'Mid', 'Final'] : SECTIONS);
+  const sections = () => t.isLab ? LAB_SECTIONS : (countKind('Presentation') || sectionMarks('Presentation') ? ['Quiz', 'Assignment', 'Project', 'Presentation', 'Mid', 'Final'] : SECTIONS);
   const sectionTotal = () => sections().reduce((a, k) => a + sectionMarks(k), 0);
   const same = (a, b) => Math.abs(a - b) < 1e-9;
+
+  // ---- theory / lab
+  const labPanel = () => `
+    <section class="panel">
+      <div class="panel-head"><h2>Lab</h2><p>A course with a lab gets its own lab marks, lab OBE and lab result sheets in the same workbook.</p></div>
+      <label class="check"><input type="checkbox" data-lab="on" ${hasLab ? 'checked' : ''}> This course has a lab</label>
+      ${hasLab ? `<div class="grid2">
+        <label class="f">Lab template
+          <select data-lab="pick">
+            <option value="">${main.lab && !main.lab.id ? 'New lab template (edit it in the Lab tab)' : 'Create a new lab template'}</option>
+            ${labTemplates.map(l => `<option value="${l.id}" ${main.lab && main.lab.id === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
+          </select></label>
+        <label class="f">Lab share of the course total (%)<input type="number" min="0" max="100" step="any" data-main="labShare" value="${main.labShare}"></label>
+      </div>
+      <p class="hint">The department sheet counts theory as ${num(100 - main.labShare)}% and the lab as ${num(+main.labShare)}% of the course total.</p>
+      ${main.lab && main.lab.id ? `<label class="check"><input type="checkbox" data-lab="copy" ${asCopy ? 'checked' : ''}> Save my lab edits as a new copy (leave the original lab template unchanged)</label>
+        <p class="hint">Without this, edits in the Lab tab also change this lab template for other courses that use it.</p>` : ''}` : ''}
+    </section>`;
+
+  const partTabs = () => !main.isLab && hasLab ? `<div class="tabs" role="tablist">
+    ${[[main, 'Theory'], [main.lab, 'Lab']].map(([x, l]) =>
+      `<button type="button" class="tab ${t === x ? 'on' : ''}" role="tab" aria-selected="${t === x}" data-act="part" data-part="${l}">${l}</button>`).join('')}</div>` : '';
+
+  const fieldsNow = () => !t.isLab ? headerFields
+    : t === main ? headerFields
+    : [['name', 'Lab template name *'], ['teacher', 'Lab instructor (empty = course teacher)']];
 
   function render() {
     app.innerHTML = `
       <div class="page-head"><div><a class="crumb" href="/sheets">Result sheets</a>
-        <h1>${id ? 'Edit template' : 'New template'}</h1>
+        <h1>${id ? 'Edit' : 'New'} ${main.isLab ? 'lab template' : 'template'}</h1>
         <p class="lede">Describe the course once. Every result sheet made from this template reuses it.</p></div>
         <div class="actions"><a class="btn" href="/sheets">Cancel</a><button class="btn primary" data-act="save">Save template</button></div></div>
 
+      ${partTabs()}
       <div class="builder">
         <div class="builder-main">
           <section class="panel">
-            <div class="panel-head"><h2>Course details</h2><p>Printed at the top of the department and OBE sheets.</p></div>
-            <div class="grid2">${headerFields.map(([f, l]) =>
+            <div class="panel-head"><h2>${t === main ? 'Course details' : 'Lab details'}</h2><p>Printed at the top of the department and OBE sheets.</p></div>
+            <div class="grid2">${fieldsNow().map(([f, l]) =>
               `<label class="f">${l}<input data-f="${f}" value="${esc(t[f])}"></label>`).join('')}</div>
           </section>
+
+          ${t === main && !main.isLab ? labPanel() : ''}
 
           <section class="panel">
             <div class="panel-head"><h2>Marks distribution</h2>
               <p>Give each section its marks. The sections must add up to ${TOTAL_MARKS}. A section's items can add up to more or less than its marks: they are weighted to fit.</p></div>
             <div class="grid2">${sections().map(k =>
               `<label class="f">${SECTION_LABEL[k]}<input type="number" min="0" step="any" data-sm="${k}" value="${sectionMarks(k)}"></label>`).join('')}
-              <label class="f">CLO achieved at weighted total of (%)<input type="number" data-f="cloThreshold" value="${t.cloThreshold}"></label>
+              ${t === main ? `<label class="f">CLO achieved at weighted total of (%)<input type="number" data-f="cloThreshold" value="${t.cloThreshold}"></label>` : ''}
             </div>
             <p class="sum-line" id="sum-line"></p>
           </section>
@@ -116,7 +171,7 @@ async function templateEditor(id) {
       <div class="clo-head"><span class="clo-badge">CLO ${ci + 1}</span>
         <label class="f">Mapped PLO (e.g. PLO 2)<input data-ci="${ci}" data-f="plo" value="${esc(c.plo)}"></label>
         ${t.clos.length > 1 ? `<button class="btn sm ghost danger" data-act="del-clo" data-ci="${ci}">Remove CLO</button>` : ''}</div>
-      ${kinds.length ? `<div class="kw"><b>OBE weight (%)</b> ${kinds.map(k =>
+      ${t.isLab ? '' : kinds.length ? `<div class="kw"><b>OBE weight (%)</b> ${kinds.map(k =>
         `<label>${kindName(k)}
           <input type="number" step="any" data-ci="${ci}" data-kw="${k}" placeholder="${autoWeight(c, k)}"
             value="${c.kindWeights[k] ?? ''}"></label>`).join('')}
@@ -133,8 +188,8 @@ async function templateEditor(id) {
         ${rows.map((r, n) => `<tr>
           <td>${n + 1}</td>
           <td><input data-ci="${r.ci}" data-ii="${r.ii}" data-f="name" value="${esc(r.it.name)}" aria-label="Name"></td>
-          <td><select data-ci="${r.ci}" data-ii="${r.ii}" data-f="clo" aria-label="CLO">${t.clos.map((c, i) =>
-            `<option value="${i}" ${i === r.ci ? 'selected' : ''}>CLO ${i + 1}${c.plo ? ' (' + esc(c.plo) + ')' : ''}</option>`).join('')}</select></td>
+          <td>${k === 'OpenEnded' ? '<span class="hint">Split across CLOs</span>' : `<select data-ci="${r.ci}" data-ii="${r.ii}" data-f="clo" aria-label="CLO">${t.clos.map((c, i) =>
+            `<option value="${i}" ${i === r.ci ? 'selected' : ''}>CLO ${i + 1}${c.plo ? ' (' + esc(c.plo) + ')' : ''}</option>`).join('')}</select>`}</td>
           <td><input type="number" min="0" step="any" data-ci="${r.ci}" data-ii="${r.ii}" data-f="max" value="${r.it.max}" aria-label="Max marks"></td>
           <td class="cf" data-cf data-ci="${r.ci}" data-ii="${r.ii}" data-k="${k}"></td>
           <td><button class="btn sm ghost danger" data-act="del-item" data-ci="${r.ci}" data-ii="${r.ii}" title="Remove" aria-label="Remove">✕</button></td></tr>`).join('')}
@@ -195,6 +250,8 @@ async function templateEditor(id) {
   app.oninput = e => {
     const el = e.target;
     const f = el.dataset.f;
+    if (el.dataset.main) { main[el.dataset.main] = el.value === '' ? 0 : +el.value; return; }
+    if (el.dataset.lab) return;
     if (el.dataset.sm) {
       t.sectionMarks[el.dataset.sm] = el.value === '' ? 0 : +el.value;
       refreshInfo();
@@ -218,8 +275,24 @@ async function templateEditor(id) {
     refreshInfo();
   };
 
-  app.onchange = e => {
+  app.onchange = async e => {
     const el = e.target;
+    if (el.dataset.main) { render(); return; }
+    if (el.dataset.lab === 'on') {
+      hasLab = el.checked;
+      if (hasLab && !main.lab) main.lab = blankLab(main);
+      render();
+      return;
+    }
+    if (el.dataset.lab === 'copy') { asCopy = el.checked; return; }
+    if (el.dataset.lab === 'pick') {
+      try {
+        main.lab = el.value ? tidy(await api.get('/api/templates/' + el.value)) : blankLab(main);
+        asCopy = false;
+      } catch (err) { ui.error(err, 'Lab template not loaded'); }
+      render();
+      return;
+    }
     if (el.dataset.f === 'clo') {
       // Move the item to the chosen CLO.
       const from = t.clos[+el.dataset.ci];
@@ -236,6 +309,10 @@ async function templateEditor(id) {
     if (!b) return;
     const ci = +b.dataset.ci;
     switch (b.dataset.act) {
+      case 'part':
+        t = b.dataset.part === 'Lab' ? main.lab : main;
+        render();
+        break;
       case 'add-clo':
         t.clos.push({ no: t.clos.length + 1, plo: '', items: [], kindWeights: {} });
         render();
@@ -259,31 +336,48 @@ async function templateEditor(id) {
         render();
         break;
       case 'save': {
+        const current = t;
         const problems = [];
-        if (!t.name.trim()) problems.push('Enter a template name.');
-        const secs = sections();
-        const total = sectionTotal();
-        if (!same(total, TOTAL_MARKS)) problems.push(`The sections add up to ${num(total)} marks. They must total ${TOTAL_MARKS}.`);
-        secs.forEach(k => {
-          const n = countKind(k), raw = assigned(k), m = sectionMarks(k);
-          if (n > 0 && m <= 0) problems.push(`${SECTION_LABEL[k]} has ${n} item${n === 1 ? '' : 's'} but 0 marks. Give the section some marks or remove its items.`);
-          if (n === 0 && m > 0) problems.push(`${SECTION_LABEL[k]} has ${num(m)} marks but no items. Add an item to it.`);
-          if (n > 0 && m > 0 && raw <= 0) problems.push(`${SECTION_LABEL[k]}: the items need max marks above 0 so they can be weighted.`);
-        });
-        if (t.clos.every(c => c.items.length === 0)) problems.push('Add at least one assessment.');
-        if (t.clos.some(c => c.items.some(i => !i.name.trim()))) problems.push('Every assessment needs a name.');
+        const parts = main.isLab ? [main] : hasLab ? [main, main.lab] : [main];
+        for (const part of parts) {
+          t = part;
+          const pre = part !== main ? 'Lab: ' : '';
+          const found = [];
+          if (!t.name.trim()) found.push('Enter a template name.');
+          const total = sectionTotal();
+          if (!same(total, TOTAL_MARKS)) found.push(`The sections add up to ${num(total)} marks. They must total ${TOTAL_MARKS}.`);
+          sections().forEach(k => {
+            const n = countKind(k), raw = assigned(k), m = sectionMarks(k);
+            if (n > 0 && m <= 0) found.push(`${SECTION_LABEL[k]} has ${n} item${n === 1 ? '' : 's'} but 0 marks. Give the section some marks or remove its items.`);
+            if (n === 0 && m > 0) found.push(`${SECTION_LABEL[k]} has ${num(m)} marks but no items. Add an item to it.`);
+            if (n > 0 && m > 0 && raw <= 0) found.push(`${SECTION_LABEL[k]}: the items need max marks above 0 so they can be weighted.`);
+          });
+          if (t.clos.every(c => c.items.length === 0)) found.push('Add at least one assessment.');
+          if (t.clos.some(c => c.items.some(i => !i.name.trim()))) found.push('Every assessment needs a name.');
+          problems.push(...found.map(p => pre + p));
+          // Keep the Internal / Mid / End totals in step with the sections.
+          const m = k => sectionMarks(k);
+          t.evalWeight = m('Quiz') + m('Assignment') + m('Project') + m('Presentation') + m('LabTask');
+          t.midWeight = m('Mid') + m('OpenEnded');
+          t.finalWeight = m('Final') + m('LabFinal');
+        }
+        t = current;
         if (problems.length) {
           ui.toast('error', 'Fix these before saving:', { details: problems, title: 'Template not saved' });
           break;
         }
-        // Keep the Internal / Mid / End totals in step with the sections.
-        const m = k => sectionMarks(k);
-        t.evalWeight = m('Quiz') + m('Assignment') + m('Project') + m('Presentation');
-        t.midWeight = m('Mid');
-        t.finalWeight = m('Final');
+        const payload = { ...main, lab: null };
+        if (!main.isLab && hasLab) {
+          const lab = { ...main.lab, cloThreshold: main.cloThreshold };
+          if (asCopy && lab.id) {
+            lab.id = '';
+            if (labTemplates.some(x => x.name === lab.name)) lab.name += ' (copy)';
+          }
+          payload.lab = lab;
+        }
         b.disabled = true;
         try {
-          await api.send('POST', '/api/templates', t);
+          await api.send('POST', '/api/templates', payload);
           location.href = '/sheets';
         } catch (err) {
           b.disabled = false;

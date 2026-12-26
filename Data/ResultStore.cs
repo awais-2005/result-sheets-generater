@@ -37,7 +37,19 @@ public class ResultStore
             .Include(r => r.Students).ThenInclude(s => s.Marks)
             .AsSplitQuery()
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId);
-        return e == null ? null : Mapping.ToModel(e);
+        if (e == null) return null;
+
+        var model = Mapping.ToModel(e);
+        if (e.Template?.LabTemplateId is Guid labId)
+        {
+            var lab = await _db.Templates.AsNoTracking()
+                .Include(t => t.Clos).ThenInclude(c => c.Items)
+                .Include(t => t.Grades)
+                .AsSplitQuery()
+                .FirstOrDefaultAsync(t => t.Id == labId && t.OwnerId == userId && t.IsSnapshot);
+            if (lab != null) model.Template.Lab = Mapping.ToModel(lab);
+        }
+        return model;
     }
 
     /// <summary>Saves the students and their marks (and a new title). Null = sheet not found.</summary>
@@ -48,8 +60,9 @@ public class ResultStore
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId);
         if (session == null) return null;
 
+        var labId = await _db.Templates.Where(t => t.Id == session.TemplateId).Select(t => t.LabTemplateId).FirstOrDefaultAsync();
         var maxById = await _db.Items
-            .Where(i => i.Clo!.TemplateId == session.TemplateId)
+            .Where(i => i.Clo!.TemplateId == session.TemplateId || (labId != null && i.Clo!.TemplateId == labId))
             .ToDictionaryAsync(i => i.Id, i => new { i.Max, i.Name });
 
         var students = incoming.Students ?? new List<Student>();
@@ -113,6 +126,19 @@ public class ResultStore
         };
     }
 
+    /// <summary>Saves the colour rules of a sheet. False = sheet not found.</summary>
+    public async Task<bool> SetHighlightsAsync(string userId, Guid id, List<HighlightRule> rules)
+    {
+        var problem = HighlightRule.Problem(rules);
+        if (problem != null) throw new ValidationFailure(problem);
+        var session = await _db.ResultSessions.FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId);
+        if (session == null) return false;
+        session.HighlightsJson = System.Text.Json.JsonSerializer.Serialize(rules);
+        session.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
     private static void Validate(List<Student> students, Dictionary<Guid, (double Max, string Name)> items)
     {
         if (students.Count > 2000) throw new ValidationFailure("A result sheet can hold at most 2000 students.");
@@ -149,12 +175,14 @@ public class ResultStore
             .Select(r => new { r.Id, r.TemplateId }).FirstOrDefaultAsync();
         if (row == null) return false;
 
+        var labId = await _db.Templates.Where(t => t.Id == row.TemplateId).Select(t => t.LabTemplateId).FirstOrDefaultAsync();
+
         await using var tx = await _db.Database.BeginTransactionAsync();
         await _db.StudentMarks.Where(m => m.Student!.ResultSessionId == id).ExecuteDeleteAsync();
         await _db.ChatMessages.Where(m => m.ResultSessionId == id).ExecuteDeleteAsync();
         await _db.Students.Where(s => s.ResultSessionId == id).ExecuteDeleteAsync();
         await _db.ResultSessions.Where(r => r.Id == id).ExecuteDeleteAsync();
-        await _db.Templates.Where(t => t.Id == row.TemplateId && t.IsSnapshot).ExecuteDeleteAsync();
+        await _db.Templates.Where(t => (t.Id == row.TemplateId || (labId != null && t.Id == labId)) && t.IsSnapshot).ExecuteDeleteAsync();
         await tx.CommitAsync();
         return true;
     }

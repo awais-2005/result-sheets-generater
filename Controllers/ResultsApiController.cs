@@ -34,6 +34,11 @@ public class ResultsApiController : ControllerBase
         return saved == null ? Missing() : Ok(saved);
     }
 
+    /// <summary>Save the colour rules used on the web tables and in the Excel file.</summary>
+    [HttpPut("{id:guid}/highlights")]
+    public async Task<IActionResult> Highlights(Guid id, [FromBody] List<HighlightRule> rules) =>
+        await _results.SetHighlightsAsync(this.UserId(), id, rules) ? NoContent() : Missing();
+
     [HttpGet("{id:guid}/preview")]
     public async Task<IActionResult> Preview(Guid id)
     {
@@ -47,7 +52,7 @@ public class ResultsApiController : ControllerBase
         var result = await _results.GetAsync(this.UserId(), id);
         if (result == null) return Missing();
 
-        var bytes = ExcelExporter.Build(result.Template, result.Students);
+        var bytes = ExcelExporter.Build(result.Template, result.Students, result.Highlights);
         var safe = new string((result.Title ?? "result").Where(ch => char.IsLetterOrDigit(ch) || ch == ' ' || ch == '-').ToArray()).Trim();
         if (safe == "") safe = "result";
         return File(bytes, XlsxType, safe.Replace(' ', '_') + ".xlsx");

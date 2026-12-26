@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ResultSheetGenerator.Models;
 
-public record TemplateSummary(string Id, string Name, string Subject);
+public record TemplateSummary(string Id, string Name, string Subject, bool IsLab = false, bool HasLab = false);
 
 public record ResultSummary(string Id, string Title, string Subject, int Students);
 
@@ -14,7 +14,7 @@ public class SheetsViewModel
 }
 
 /// <summary>The template and result editors are filled in by JavaScript; the page only needs the id.</summary>
-public record EditorViewModel(string? Id);
+public record EditorViewModel(string? Id, bool Lab = false);
 
 public class LoginViewModel
 {

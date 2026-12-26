@@ -2,6 +2,30 @@
 
 // ------------------------------------------------------------------ result editor
 
+/** Every item of the sheet: theory and lab. Lab items get part 'lab'; a name used in both gets "Lab: " in front. */
+function sheetItems(t) {
+  const theory = t.isLab ? [] : orderedItems(t).map(x => ({ ...x, part: 'theory', t }));
+  const labT = t.isLab ? t : t.lab;
+  const lab = labT ? orderedItems(labT).map(x => ({ ...x, part: 'lab', t: labT })) : [];
+  const used = new Set(theory.map(x => x.item.name.trim().toLowerCase()));
+  lab.forEach(x => { if (used.has(x.item.name.trim().toLowerCase())) x.item.name = 'Lab: ' + x.item.name; });
+  return theory.concat(lab);
+}
+
+const FMT_COLORS = ['red', 'orange', 'yellow', 'green', 'blue'];
+const FMT_CLASSES = FMT_COLORS.map(c => 'fmt-' + c);
+
+/** The class of the first colour rule that matches v as a percentage of max (same test as the Excel file). */
+function shade(rules, v, max) {
+  if (!(max > 0) || v === '' || v === null || v === undefined || !Number.isFinite(+v)) return '';
+  const p = +v * 100;
+  const hit = rules.find(x => x.op === 'atleast' ? p >= x.from * max
+    : x.op === 'between' ? p >= x.from * max && p <= x.to * max : p < x.from * max);
+  return hit ? 'fmt-' + hit.color : '';
+}
+
+const ruleText = x => (x.op === 'atleast' ? `${num(x.from)}% or more` : x.op === 'between' ? `${num(x.from)}–${num(x.to)}%` : `below ${num(x.from)}%`) + ' ' + x.color;
+
 function orderedItems(t) {
   const arr = [];
   t.clos.forEach(c => c.items.forEach(item => arr.push({ clo: c, item })));
@@ -17,8 +41,22 @@ async function resultEditor(id) {
   let seq = 0;
   const newCid = () => 'c' + (++seq) + '-' + Date.now().toString(36);
   r.students.forEach(s => { s.marks = s.marks || {}; s.cid = s.cid || newCid(); });
-  const items = orderedItems(r.template);
-  let tab = 'marks';
+  const items = sheetItems(r.template);
+  const hasTheory = !r.template.isLab;
+  const hasLab = !!(r.template.isLab || r.template.lab);
+  const low = (v, max) => shade(r.highlights, v, max);
+  const rulesHint = () => r.highlights.length
+    ? `Marks are shaded by your highlight rules (${r.highlights.map(ruleText).join(', ')});`
+    : 'No highlight rules are set;';
+  const isMarks = k => k === 'marks' || k === 'labmarks';
+  const TABS = [
+    ...(hasTheory ? [['marks', hasLab ? 'Theory marks' : 'Marks entry']] : []),
+    ...(hasLab ? [['labmarks', 'Lab marks']] : []),
+    ...(hasTheory ? [['dept', 'Department sheet'], ['obe', 'OBE sheet']] : []),
+    ...(hasLab ? [['labdept', 'Lab result'], ['labobe', 'Lab OBE']] : [])
+  ];
+  let tab = TABS[0][0];
+  const partItems = () => items.filter(x => x.part === (tab === 'labmarks' ? 'lab' : 'theory'));
   let calc = null;
   let timer = null;
   let saving = null;
@@ -79,11 +117,72 @@ async function resultEditor(id) {
   }
 
   const scaleOf = k => {
-    const raw = items.filter(x => x.item.kind === k).reduce((a, x) => a + (+x.item.max || 0), 0);
-    const target = (r.template.sectionMarks || {})[k];
+    const own = items.filter(x => x.item.kind === k);
+    const raw = own.reduce((a, x) => a + (+x.item.max || 0), 0);
+    const target = own.length ? (own[0].t.sectionMarks || {})[k] : null;
     return raw > 0 && target != null ? target / raw : 1;
   };
-  const anyScaled = () => items.some(x => Math.abs(scaleOf(x.item.kind) - 1) > 1e-9);
+  const anyScaled = () => partItems().some(x => Math.abs(scaleOf(x.item.kind) - 1) > 1e-9);
+
+  // ---- hover summary card
+  const maths = sheetMaths(r.template);
+  let calcIds = [];                   // student of each row in the result tables, as fetched
+  let peekOn = false;
+  try { peekOn = localStorage.getItem('rs.peek') === '1'; } catch { /* storage blocked: stays off */ }
+  const card = document.createElement('div');
+  card.className = 'peek';
+  card.hidden = true;
+  document.body.appendChild(card);
+  const hidePeek = () => { card.hidden = true; card.dataset.cid = ''; };
+
+  function peekHtml(s) {
+    const t = r.template;
+    const ev = maths.evaluate(s.marks);
+    const grade = maths.gradeFor(ev.rounded);
+    const passed = grade !== 'F';
+    const row = (label, v, max) => `<div class="peek-row ${low(v, max)}"><span>${label}</span><b>${num(v)}<small> / ${num(max)}</small></b></div>`;
+    const part = (title, p, tpl, labels) => !p ? '' : `<h4>${title}</h4>
+      ${row(labels[0], p.sections.Internal, tpl.evalWeight)}${row(labels[1], p.sections.Mid, tpl.midWeight)}${row(labels[2], p.sections.Final, tpl.finalWeight)}
+      <div class="peek-sum">${row(title + ' total', p.total, 100)}</div>`;
+    const chips = list => `<div class="peek-chips">${list.map(([label, v]) => {
+      const ok = v >= t.cloThreshold;
+      return `<span class="yn ${ok ? 'y' : 'n'}">${esc(label)} · ${num(v)}% ${ok ? '✓' : '✗'}</span>`;
+    }).join('')}</div>`;
+    const clos = ev.clos.filter(c => !c.empty).map(c => [c.label, c.weighted]);
+    const plos = Object.entries(ev.plos);
+    return `<div class="peek-head"><div><b>${esc(s.name || 'Unnamed student')}</b><small>${esc(s.roll)}</small></div>
+        <span class="grade ${passed ? '' : 'fail'}">${passed ? 'Passed' : 'Failed'}</span></div>
+      <div class="peek-total ${low(ev.rounded, 100)}"><span>${ev.theory && ev.lab ? 'Course total' : 'Total'}</span><b>${ev.rounded}<small> / 100 · Grade ${esc(grade)}</small></b></div>
+      <div class="peek-parts">
+        <div>${part('Theory', ev.theory, t, ['Internal', 'Mid term', 'End term'])}</div>
+        <div>${part('Lab', ev.lab, t.isLab ? t : t.lab, ['Lab tasks', 'Open ended lab', 'Final lab exam'])}</div>
+      </div>
+      ${clos.length ? `<h4>CLOs</h4>${chips(clos)}` : ''}
+      ${plos.length ? `<h4>PLOs</h4>${chips(plos)}` : ''}`;
+  }
+
+  function placePeek(x, y) {
+    const w = card.offsetWidth, h = card.offsetHeight, gap = 16;
+    const left = x + gap + w > window.innerWidth ? x - gap - w : x + gap;
+    const top = Math.min(y + gap, window.innerHeight - h - 8);
+    card.style.left = Math.max(8, left) + 'px';
+    card.style.top = Math.max(8, top) + 'px';
+  }
+
+  app.onmousemove = ev => {
+    const row = peekOn && ev.target.closest('tr[data-cid]');
+    const s = row && r.students.find(q => q.cid === row.dataset.cid);
+    // not while a cell is being typed in, so the card never covers the teacher's work
+    if (!s || document.activeElement?.matches?.('table input')) return hidePeek();
+    if (card.hidden || card.dataset.cid !== s.cid) {
+      card.innerHTML = peekHtml(s);
+      card.dataset.cid = s.cid;
+      card.hidden = false;
+    }
+    placePeek(ev.clientX, ev.clientY);
+  };
+  app.onmouseleave = hidePeek;
+  window.addEventListener('scroll', hidePeek, true);
 
   // ---- views
   function shell() {
@@ -91,10 +190,12 @@ async function resultEditor(id) {
       <div class="page-head"><div><a class="crumb" href="/sheets">Result sheets</a><h1>${esc(r.title)}</h1>
         <div class="meta">${[r.template.subject, r.template.className, r.template.semester].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div></div>
         <div class="actions"><span id="status" class="status saved" aria-live="polite">All changes saved</span>
+        <button class="btn ${peekOn ? 'on' : ''}" data-act="peek" aria-pressed="${peekOn}" title="Show a student's summary when you point at their row">Hover summary: ${peekOn ? 'On' : 'Off'}</button>
+        <button class="btn" data-act="highlights">Highlighting</button>
         <button class="btn" data-act="save">Save</button>
         <button class="btn primary" data-act="download">Download Excel</button></div></div>
       <div class="tabs" role="tablist">
-        ${[['marks', 'Marks entry'], ['dept', 'Department sheet'], ['obe', 'OBE sheet']].map(([k, l]) =>
+        ${TABS.map(([k, l]) =>
           `<button class="tab ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}
       </div>
       <div id="body"></div>`;
@@ -103,14 +204,19 @@ async function resultEditor(id) {
 
   function body() {
     const el = document.getElementById('body');
-    if (tab === 'marks') el.innerHTML = marksGrid();
+    hidePeek();
+    if (isMarks(tab)) el.innerHTML = marksGrid();
     else if (!calc) el.innerHTML = '<p class="muted">Calculating…</p>';
-    else el.innerHTML = tab === 'dept' ? deptTable() : obeTable();
+    else {
+      const labCalc = hasTheory ? calc.lab : calc;
+      el.innerHTML = tab === 'dept' ? deptTable() : tab === 'obe' ? obeTable(calc) : tab === 'labdept' ? labTable(labCalc) : obeTable(labCalc);
+    }
   }
 
   const stat = (label, value) => `<div class="stat"><span>${label}</span><b>${value}</b></div>`;
 
   function marksGrid() {
+    const items = partItems();
     if (!items.length) return '<p class="empty">This template has no assessments. Edit the template to add some.</p>';
     const spans = [];
     items.forEach(x => {
@@ -118,9 +224,10 @@ async function resultEditor(id) {
       const last = spans[spans.length - 1];
       if (last && last.g === g) last.n++; else spans.push({ g, n: 1 });
     });
-    const gName = { Internal: 'Quizzes, assignments, project', Mid: 'Mid term', Final: 'End term' };
+    const gName = tab === 'labmarks' ? { Internal: 'Lab tasks', Mid: 'Open ended / project', Final: 'Final lab' }
+      : { Internal: 'Quizzes, assignments, project', Mid: 'Mid term', Final: 'End term' };
     const tone = x => 'tone' + ((x.clo.no - 1) % 4);
-    return `<div class="hint-bar"><p class="hint">Leave a cell empty to skip it (absent or not taken). Marks above the maximum turn red. Changes save automatically. Yellow cells were just changed by the assistant.</p>
+    return `<div class="hint-bar"><p class="hint">Leave a cell empty to skip it (absent or not taken). ${rulesHint()} marks above the maximum are outlined in red. Changes save automatically. Yellow cells were just changed by the assistant.</p>
         <button class="btn" data-act="add-student">Add student</button></div>
       <div class="scroll"><table class="grid marks">
         <thead>
@@ -134,13 +241,13 @@ async function resultEditor(id) {
           ${items.map(x => `<td>${num(Math.round(x.item.max * scaleOf(x.item.kind) * 1000) / 1000)}</td>`).join('')}<td class="end"></td></tr>` : ''}
         </thead>
         <tbody>
-        ${r.students.map((s, si) => `<tr>
+        ${r.students.map((s, si) => `<tr data-cid="${esc(s.cid)}">
           <td class="c1">${si + 1}</td>
           <td class="c2"><input class="roll ${hl.has(s.cid + '|roll') ? 'hl' : ''}" data-si="${si}" data-f="roll" value="${esc(s.roll)}" aria-label="Roll number"></td>
           <td class="c3"><input class="txt ${hl.has(s.cid + '|name') ? 'hl' : ''}" data-si="${si}" data-f="name" value="${esc(s.name)}" aria-label="Student name"></td>
           ${items.map((x, xi) => {
             const v = s.marks[x.item.id];
-            return `<td><input class="${hl.has(s.cid + '|' + x.item.id) ? 'hl' : ''}" data-si="${si}" data-xi="${xi}" data-id="${x.item.id}" data-max="${x.item.max}" inputmode="decimal" value="${v ?? ''}" aria-label="${esc(x.item.name)}" title="${esc(x.item.name)} (max ${num(x.item.max)})"></td>`;
+            return `<td><input class="${hl.has(s.cid + '|' + x.item.id) ? 'hl' : low(v, x.item.max)}" data-si="${si}" data-xi="${xi}" data-id="${x.item.id}" data-max="${x.item.max}" inputmode="decimal" value="${v ?? ''}" aria-label="${esc(x.item.name)}" title="${esc(x.item.name)} (max ${num(x.item.max)})"></td>`;
           }).join('')}
           <td class="end"><button class="btn sm danger" data-act="del-student" data-si="${si}" title="Remove student" aria-label="Remove student">✕</button></td></tr>`).join('')}
         </tbody>
@@ -159,20 +266,43 @@ async function resultEditor(id) {
       ${stat('Lowest', num(Math.min(...totals)))}
       ${stat('Passed', `${c.students.filter(s => s.grade !== 'F').length} of ${n}`)}</div>` : '';
     const head = (label, w) => `<th>${label} <span class="sub">(${num(w)})</span></th>`;
+    const cell = (v, max) => `<td class="${low(v, max)}">${num(v)}</td>`;
+    const withLab = !!c.lab;
+    const keep = 100 - c.labShare;
     return `${stats}<div class="scroll"><table class="grid">
       <thead><tr><th class="c1">S #</th><th class="c2">Roll #</th><th class="c3">Name</th>
         ${head('Total evaluation', c.evalWeight)}${head('Mid term', c.midWeight)}${head('End term', c.finalWeight)}
-        <th>Total marks</th><th>Total (rounded)</th><th>Grade</th></tr></thead>
-      <tbody>${c.students.map((s, i) => `<tr><td class="c1">${i + 1}</td><td class="c2">${esc(s.roll)}</td><td class="c3">${esc(s.name)}</td>
-        <td>${num(s.internal)}</td><td>${num(s.mid)}</td><td>${num(s.end)}</td>
-        <td>${num(s.total)}</td><td>${num(s.totalRounded)}</td>
-        <td><span class="grade ${s.grade === 'F' ? 'fail' : ''}">${esc(s.grade)}</span></td></tr>`).join('')}</tbody>
+        <th>Total marks</th>${withLab ? head('Lab work', c.labShare) : ''}<th>Total (rounded)</th><th>Grade</th></tr></thead>
+      <tbody>${c.students.map((s, i) => `<tr data-cid="${calcIds[i]}"><td class="c1">${i + 1}</td><td class="c2">${esc(s.roll)}</td><td class="c3">${esc(s.name)}</td>
+        ${cell(s.internal, c.evalWeight)}${cell(s.mid, c.midWeight)}${cell(s.end, c.finalWeight)}
+        ${withLab ? cell(s.theoryPart, keep) + cell(s.labPart, c.labShare) : cell(s.total, 100)}${cell(s.totalRounded, 100)}
+        <td class="${s.grade === 'F' ? 'low' : ''}"><span class="grade ${s.grade === 'F' ? 'fail' : ''}">${esc(s.grade)}</span></td></tr>`).join('')}</tbody>
     </table></div>
-    ${n ? '' : '<p class="empty">Add students on the Marks entry tab to see the department sheet.</p>'}`;
+    ${n ? '' : '<p class="empty">Add students on the marks tab to see the department sheet.</p>'}`;
   }
 
-  function obeTable() {
-    const c = calc;
+  function labTable(c) {
+    const n = c.students.length;
+    const head = (label, w) => `<th>${label} <span class="sub">(${num(w)})</span></th>`;
+    const cell = (v, max) => `<td class="${low(v, max)}">${num(v)}</td>`;
+    const labT = r.template.isLab ? r.template : r.template.lab;
+    return `<div class="scroll"><table class="grid">
+      <thead><tr><th class="c1">S #</th><th class="c2">Roll #</th><th class="c3">Name</th>
+        ${head('Total evaluation', c.evalWeight)}${head('OEL', c.midWeight)}${head('Final exam', c.finalWeight)}<th>Total marks</th><th>Grade</th></tr></thead>
+      <tbody>${c.students.map((s, i) => {
+        const rounded = Math.floor(s.total + 0.5);
+        // the lab sheet is graded with the course's grade scale
+        const bands = (r.template.grades?.length ? r.template.grades : labT.grades) || [];
+        const grade = bands.reduce((g, b) => (rounded >= b.minTotal ? b.grade : g), 'F');
+        return `<tr data-cid="${calcIds[i]}"><td class="c1">${i + 1}</td><td class="c2">${esc(s.roll)}</td><td class="c3">${esc(s.name)}</td>
+        ${cell(s.internal, c.evalWeight)}${cell(s.mid, c.midWeight)}${cell(s.end, c.finalWeight)}${cell(s.total, 100)}
+        <td class="${grade === 'F' ? 'low' : ''}"><span class="grade ${grade === 'F' ? 'fail' : ''}">${esc(grade)}</span></td></tr>`;
+      }).join('')}</tbody>
+    </table></div>
+    ${n ? '' : '<p class="empty">Add students on the marks tab to see the lab result.</p>'}`;
+  }
+
+  function obeTable(c) {
     const n = c.students.length;
     const withKinds = c.clos.filter(x => x.kinds.length);
     const stats = n ? `<div class="stats">${c.clos.map((ci, idx) =>
@@ -189,17 +319,18 @@ async function resultEditor(id) {
       c.clos.forEach((ci, idx) => {
         if (!ci.kinds.length) return;
         const sc = s.clos[idx];
-        cells += ci.kinds.map(k => `<td>${Math.round((sc.kindPct[k.kind] || 0) * 10) / 10}</td>`).join('');
-        cells += `<td><b>${num(sc.weighted)}</b></td><td><span class="yn ${sc.achieved === 'Y' ? 'y' : 'n'}">${sc.achieved}</span></td>`;
+        cells += ci.kinds.map(k => { const p = Math.round((sc.kindPct[k.kind] || 0) * 10) / 10; return `<td class="${k.weight > 0 ? low(p, 100) : ''}">${p}</td>`; }).join('');
+        const failed = sc.achieved !== 'Y' ? 'low' : '';
+        cells += `<td class="${failed}"><b>${num(sc.weighted)}</b></td><td class="${failed}"><span class="yn ${sc.achieved === 'Y' ? 'y' : 'n'}">${sc.achieved}</span></td>`;
       });
-      cells += c.plos.map(p => `<td>${num(s.plos[p])}</td>`).join('');
-      return `<tr><td class="c1">${i + 1}</td><td class="c2">${esc(s.roll)}</td><td class="c3">${esc(s.name)}</td>${cells}</tr>`;
+      cells += c.plos.map(p => `<td class="${s.plos[p] < r.template.cloThreshold ? 'low' : ''}">${num(s.plos[p])}</td>`).join('');
+      return `<tr data-cid="${calcIds[i]}"><td class="c1">${i + 1}</td><td class="c2">${esc(s.roll)}</td><td class="c3">${esc(s.name)}</td>${cells}</tr>`;
     }).join('');
     return `${stats}<p class="hint" style="margin-bottom:12px">Each type shows the % obtained, with skipped marks left out. Weighted total = sum of (% × weight) ÷ 100, rounded.</p>
       <div class="scroll"><table class="grid">
       <thead><tr><th class="c1" rowspan="2">S #</th><th class="c2" rowspan="2">Roll #</th><th class="c3" rowspan="2">Name</th>${head1}</tr>
       <tr>${head2}</tr></thead><tbody>${rows}</tbody></table></div>
-      ${n ? '' : '<p class="empty">Add students on the Marks entry tab to see the OBE sheet.</p>'}`;
+      ${n ? '' : '<p class="empty">Add students on the marks tab to see the OBE sheet.</p>'}`;
   }
 
   shell();
@@ -207,7 +338,7 @@ async function resultEditor(id) {
   const ctx = window.SheetCtx = {
     id, r, items, hold, hl, newCid,
     get editCount() { return edits; },
-    rerender() { if (tab === 'marks') body(); },
+    rerender() { if (isMarks(tab)) body(); },
     markDirty, save,
     snapshot() { return JSON.parse(JSON.stringify(r.students)); },
     restore(snap) { r.students.splice(0, r.students.length, ...snap); hl.clear(); ctx.rerender(); },
@@ -216,6 +347,7 @@ async function resultEditor(id) {
   };
 
   app.oninput = e => {
+    hidePeek();
     const el = e.target;
     if (el.dataset.si === undefined) return;
     const s = r.students[+el.dataset.si];
@@ -232,6 +364,9 @@ async function resultEditor(id) {
         delete s.marks[el.dataset.id];
       } else { el.classList.remove('bad'); el.removeAttribute('aria-invalid'); s.marks[el.dataset.id] = n; }
     }
+    el.classList.remove(...FMT_CLASSES);
+    const cls = el.classList.contains('bad') ? '' : low(v, max);
+    if (cls) el.classList.add(cls);
     markDirty();
   };
 
@@ -260,6 +395,56 @@ async function resultEditor(id) {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
+  /** Dialog where the teacher edits the colour rules; they are saved with the sheet. */
+  function editHighlights() {
+    const d = document.createElement('dialog');
+    d.className = 'modal fmt-modal';
+    let rules = r.highlights.map(x => ({ ...x }));
+    const opts = (list, on) => list.map(([v, l]) => `<option value="${v}" ${v === on ? 'selected' : ''}>${l}</option>`).join('');
+    const pct = (i, f, v) => `<input type="number" min="0" max="100" step="any" data-i="${i}" data-k="${f}" value="${v ?? ''}" aria-label="Percentage"><span>%</span>`;
+    const draw = () => {
+      d.innerHTML = `<div class="modal-in"><h2>Highlighting rules</h2>
+        <p>Each mark and total is compared with its maximum. The first matching rule wins. Used on this sheet and in its Excel file.</p>
+        <div class="fmt-rules">${rules.map((x, i) => `<div class="fmt-rule">
+          <select data-i="${i}" data-k="op" aria-label="Condition">${opts([['below', 'Below'], ['atleast', 'At least'], ['between', 'Between']], x.op)}</select>
+          ${pct(i, 'from', x.from)}${x.op === 'between' ? '<span>and</span>' + pct(i, 'to', x.to) : ''}
+          <select data-i="${i}" data-k="color" class="fmt-${x.color}" aria-label="Colour">${opts(FMT_COLORS.map(c => [c, c[0].toUpperCase() + c.slice(1)]), x.color)}</select>
+          <button type="button" class="btn sm danger" data-del="${i}" aria-label="Remove rule">✕</button></div>`).join('') || '<p class="muted">No rules: nothing is highlighted.</p>'}</div>
+        <button type="button" class="btn sm" data-fmt="add" ${rules.length >= 8 ? 'disabled' : ''}>Add rule</button>
+        <div class="modal-actions"><button type="button" class="btn" data-fmt="cancel">Cancel</button>
+        <button type="button" class="btn primary" data-fmt="ok">Apply</button></div></div>`;
+    };
+    d.addEventListener('input', e => {
+      const { i, k } = e.target.dataset;
+      if (k === undefined) return;
+      rules[i][k] = k === 'from' || k === 'to' ? (e.target.value === '' ? null : +e.target.value) : e.target.value;
+      if (k === 'op' && e.target.value === 'between') rules[i].to ??= Math.min(100, (rules[i].from ?? 0) + 10);
+      if (k === 'op' || k === 'color') draw();
+    });
+    d.addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.del !== undefined) { rules.splice(+b.dataset.del, 1); draw(); return; }
+      if (b.dataset.fmt === 'add') { rules.push({ op: 'below', from: 50, to: null, color: 'red' }); draw(); return; }
+      if (b.dataset.fmt === 'cancel') { d.close(); return; }
+      const inRange = v => v !== null && v >= 0 && v <= 100;
+      if (!rules.every(x => inRange(x.from) && (x.op !== 'between' || (inRange(x.to) && x.to >= x.from)))) {
+        ui.toast('error', 'Percentages must be from 0 to 100, and a "between" rule must go from low to high.');
+        return;
+      }
+      try {
+        await api.send('PUT', `/api/results/${id}/highlights`, rules);
+        r.highlights = rules;
+        d.close();
+        body();
+      } catch (err) { d.close(); ui.error(err); }
+    });
+    d.addEventListener('close', () => d.remove());
+    draw();
+    document.body.appendChild(d);
+    d.showModal();
+  }
+
   app.onclick = async e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -281,6 +466,17 @@ async function resultEditor(id) {
           }
           break;
         }
+        case 'peek':
+          peekOn = !peekOn;
+          try { localStorage.setItem('rs.peek', peekOn ? '1' : '0'); } catch { /* not remembered */ }
+          b.textContent = 'Hover summary: ' + (peekOn ? 'On' : 'Off');
+          b.classList.toggle('on', peekOn);
+          b.setAttribute('aria-pressed', peekOn);
+          hidePeek();
+          break;
+        case 'highlights':
+          editHighlights();
+          break;
         case 'save':
           if (!await settle()) break;
           await save();
@@ -293,12 +489,13 @@ async function resultEditor(id) {
           break;
         case 'tab': {
           if (b.dataset.tab === tab) break;
-          if (tab === 'marks') { if (!await settle()) break; await save(); }
+          if (isMarks(tab)) { if (!await settle()) break; await save(); }
           tab = b.dataset.tab;
-          if (tab !== 'marks') {
+          if (!isMarks(tab)) {
             calc = null; shell();
-            try { calc = await api.get(`/api/results/${id}/preview`); }
-            catch (err) { tab = 'marks'; shell(); throw err; }
+            const ids = r.students.map(s => s.cid);
+            try { calc = await api.get(`/api/results/${id}/preview`); calcIds = ids; }
+            catch (err) { tab = TABS[0][0]; shell(); throw err; }
           }
           shell();
           break;

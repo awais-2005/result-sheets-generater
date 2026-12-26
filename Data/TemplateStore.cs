@@ -22,23 +22,51 @@ public class TemplateStore
         var rows = await _db.Templates.AsNoTracking()
             .Where(t => t.OwnerId == userId && !t.IsSnapshot)
             .OrderBy(t => t.Name)
-            .Select(t => new { t.Id, t.Name, t.Subject })
+            .Select(t => new { t.Id, t.Name, t.Subject, t.IsLab, HasLab = t.LabTemplateId != null })
             .ToListAsync();
-        return rows.Select(r => new TemplateSummary(r.Id.ToString(), r.Name, r.Subject)).ToList();
+        return rows.Select(r => new TemplateSummary(r.Id.ToString(), r.Name, r.Subject, r.IsLab, r.HasLab)).ToList();
     }
 
     public async Task<Template?> GetAsync(string userId, Guid id)
     {
         var e = await Full().FirstOrDefaultAsync(t => t.Id == id && t.OwnerId == userId && !t.IsSnapshot);
-        return e == null ? null : Mapping.ToModel(e);
+        if (e == null) return null;
+
+        var model = Mapping.ToModel(e);
+        if (e.LabTemplateId is Guid labId)
+        {
+            var lab = await Full().FirstOrDefaultAsync(t => t.Id == labId && t.OwnerId == userId && !t.IsSnapshot && t.IsLab);
+            if (lab != null) model.Lab = Mapping.ToModel(lab);
+            else model.LabTemplateId = null;
+        }
+        return model;
     }
 
     /// <summary>Creates the template, or updates it when the model carries the id of one of the user's templates. Null = not found.</summary>
     public async Task<Template?> SaveAsync(string userId, Template model)
     {
+        // A theory template with a lab: create or update the lab template first, then link it. All or nothing.
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        model.LabTemplateId = null;
+        if (!model.IsLab && model.Lab != null)
+        {
+            model.Lab.IsLab = true;
+            model.Lab.Lab = null;
+            var lab = await SaveOneAsync(userId, model.Lab);
+            if (lab == null) return null;
+            model.LabTemplateId = lab.Id;
+        }
+        var saved = await SaveOneAsync(userId, model);
+        if (saved != null) await tx.CommitAsync();
+        return saved;
+    }
+
+    private async Task<Template?> SaveOneAsync(string userId, Template model)
+    {
         if (Guid.TryParse(model.Id, out var id))
         {
-            var e = await Full(track: true).FirstOrDefaultAsync(t => t.Id == id && t.OwnerId == userId && !t.IsSnapshot);
+            // A theory template can never turn into a lab template (or back).
+            var e = await Full(track: true).FirstOrDefaultAsync(t => t.Id == id && t.OwnerId == userId && !t.IsSnapshot && t.IsLab == model.IsLab);
             if (e == null) return null;
 
             Mapping.Apply(model, e);
@@ -71,6 +99,10 @@ public class TemplateStore
     {
         // Result sheets keep their own copy of the template, so they are not affected.
         var n = await _db.Templates.Where(t => t.Id == id && t.OwnerId == userId && !t.IsSnapshot).ExecuteDeleteAsync();
+        // Courses that linked a deleted lab template no longer have a lab.
+        if (n > 0)
+            await _db.Templates.Where(t => t.OwnerId == userId && !t.IsSnapshot && t.LabTemplateId == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.LabTemplateId, (Guid?)null));
         return n > 0;
     }
 
@@ -81,6 +113,13 @@ public class TemplateStore
         if (template == null) return null;
 
         var snapshot = Mapping.FromModel(template, userId, snapshot: true);
+        snapshot.LabTemplateId = null;
+        if (template.Lab != null)
+        {
+            var labSnapshot = Mapping.FromModel(template.Lab, userId, snapshot: true);
+            _db.Templates.Add(labSnapshot);
+            snapshot.LabTemplateId = labSnapshot.Id;
+        }
         var result = new ResultSessionEntity
         {
             Id = Guid.NewGuid(),

@@ -121,7 +121,7 @@ public class AiAssistant
     private static string ChatSystemPrompt(ResultSession sheet)
     {
         var t = sheet.Template;
-        var items = Calculator.OrderedItems(t);
+        var items = Calculator.SheetItems(t);
         var sb = new StringBuilder();
         sb.AppendLine("You are the assistant built into \"Result Sheet Generator\", a marks-entry tool for university teachers.");
         sb.AppendLine("You edit the open result sheet by returning OPERATIONS. The app applies them to the grid, and the teacher can accept or undo the change.");
@@ -130,11 +130,16 @@ public class AiAssistant
         sb.AppendLine($"SHEET: {sheet.Title}. Subject: {t.Subject}. Class: {t.ClassName}. Semester: {t.Semester}.");
         sb.AppendLine("ASSESSMENT ITEMS (columns of the grid). Use these names exactly, in the \"item\" field:");
         foreach (var x in items)
-            sb.AppendLine($"- \"{x.Item.Name}\" (type {x.Item.Kind}, CLO {x.Clo.No}, max {Fmt(x.Item.Max)})");
+            sb.AppendLine($"- \"{x.Label}\" ({(x.Lab ? "LAB" : "theory")}, type {x.Ref.Item.Kind}, CLO {x.Ref.Clo.No}, max {Fmt(x.Ref.Item.Max)})");
+        if (items.Any(x => x.Lab) && items.Any(x => !x.Lab))
+        {
+            sb.AppendLine($"This course has a linked lab: the lab is {Fmt(t.LabShare)}% of the course total. The same students have theory and lab marks.");
+            sb.AppendLine("When the teacher says \"lab\" or \"theory\", limit the operation with kind \"lab\" or \"theory\" (works for set_full_marks, fill_empty, clear_mark, adjust_marks, scale_marks, make_pass).");
+        }
         sb.AppendLine();
         sb.AppendLine($"STUDENTS NOW IN THE SHEET ({sheet.Students.Count}). Format: roll | name | entered marks. Blank = not entered.");
         if (sheet.Students.Count == 0) sb.AppendLine("(none yet)");
-        var nameById = items.ToDictionary(x => x.Item.Id, x => x.Item.Name);
+        var nameById = items.ToDictionary(x => x.Ref.Item.Id, x => x.Label);
         foreach (var s in sheet.Students.Take(500))
         {
             var marks = s.Marks.Where(kv => kv.Value.HasValue && nameById.ContainsKey(kv.Key))
@@ -154,7 +159,7 @@ OPERATIONS (field "op"):
 - fill_empty: mark; item optional; roll/name optional. Puts that mark ONLY into cells that are currently empty. With no item it covers every item; with no roll and no name it covers every student. Use it for "fill the empty/blank cells with 0".
 - set_full_marks: item optional. With roll or name it affects that student; with NEITHER roll nor name it affects EVERY student in the sheet. Gives the item's maximum, or the maximum in EVERY item when item is empty. Use it for "full marks" / "maximum marks".
 - clear_mark: item and/or a student (roll or name). Item only = clear that item for everyone; student only = clear all that student's marks; both = clear one cell. No item and no student = clear every mark in the sheet.
-- adjust_marks: amount (negative to subtract); unit "marks" (default) or "percent_of_max" (percent of each item's own maximum). Scope: item, kind (Quiz/Assignment/Project/Presentation/Mid/Final), roll or name, all optional; nothing given = every entered mark of every student. Blank cells stay blank; results are kept between 0 and the item's max. Use it for "add 2 marks to everyone in quiz 1", "give everybody 5% more".
+- adjust_marks: amount (negative to subtract); unit "marks" (default) or "percent_of_max" (percent of each item's own maximum). Scope: item, kind (Quiz/Assignment/Project/Presentation/Mid/Final/LabTask/OpenEnded/LabFinal/theory/lab), roll or name, all optional; nothing given = every entered mark of every student. Blank cells stay blank; results are kept between 0 and the item's max. Use it for "add 2 marks to everyone in quiz 1", "give everybody 5% more".
 - scale_marks: factor (1.1 = 10% more, 0.9 = 10% less); same optional scope as adjust_marks.
 - make_pass: raises the entered marks of students so they reach a pass, giving EVERY assessment the same increase (the same percent of its maximum), as little as needed. target: "overall" (total reaches the pass mark), "clo" (every CLO achieved), "plo" (every PLO reaches the CLO threshold) or "all" (all three). Optional: roll or name (one student; otherwise every student who currently falls short), threshold (percent to reach instead of the template's own), max_boost (never raise an assessment by more than this percent of its maximum), kind or item (raise only those). Use it for "make all failed students pass", "pass everyone in all CLOs, PLOs and overall". The numbers are worked out by the app: never compute them yourself.
 - remove_duplicates: removes later students that repeat an earlier roll number.
@@ -195,7 +200,7 @@ RULES:
         {
             var calc = Calculator.Calculate(t, sheet.Students);
             var pass = Calculator.PassMark(t);
-            var itemCount = t.Clos.Sum(c => c.Items.Count);
+            var itemCount = Calculator.SheetItems(t).Count;
             sb.AppendLine($"CURRENT RESULTS (calculated by the app from the marks above; blank marks count as 0 in totals). Pass mark: {Fmt(pass)} total. CLO achieved at {Fmt(t.CloThreshold)}%. Format: roll | name | entered/{itemCount} | total (grade) | CLOs achieved Y/N | PLO %.");
             var n = 0;
             foreach (var (s, c) in sheet.Students.Zip(calc.Students))
@@ -204,6 +209,11 @@ RULES:
                 var entered = s.Marks.Count(kv => kv.Value.HasValue);
                 var clos = string.Join(" ", c.Clos.Select(x => $"C{x.No}{x.Achieved}"));
                 var plos = string.Join(" ", c.Plos.Select(kv => $"{kv.Key}={Fmt(kv.Value)}"));
+                if (c.Lab != null)
+                {
+                    clos += " lab: " + string.Join(" ", c.Lab.Clos.Select(x => $"C{x.No}{x.Achieved}"));
+                    plos += $" theory={Fmt(c.Total)}/100 lab={Fmt(c.Lab.Total)}/100 lab " + string.Join(" ", c.Lab.Plos.Select(kv => $"{kv.Key}={Fmt(kv.Value)}"));
+                }
                 sb.AppendLine($"{s.Roll} | {s.Name} | {entered}/{itemCount} | {Fmt(c.TotalRounded)} ({c.Grade}) | {clos} | {plos}");
             }
             var failing = calc.Students.Count(c => c.TotalRounded < pass);
@@ -243,7 +253,7 @@ RULES:
           "amount": { "type": "NUMBER", "nullable": true, "description": "adjust_marks: amount to add (negative to subtract)." },
           "unit": { "type": "STRING", "nullable": true, "description": "adjust_marks: marks or percent_of_max." },
           "factor": { "type": "NUMBER", "nullable": true, "description": "scale_marks: multiplier, 1.1 = +10%." },
-          "kind": { "type": "STRING", "nullable": true, "description": "Limit to Quiz, Assignment, Project, Presentation, Mid or Final." },
+          "kind": { "type": "STRING", "nullable": true, "description": "Limit to Quiz, Assignment, Project, Presentation, Mid, Final, LabTask, OpenEnded, LabFinal, theory or lab." },
           "target": { "type": "STRING", "nullable": true, "description": "make_pass: overall, clo, plo or all." },
           "threshold": { "type": "NUMBER", "nullable": true, "description": "make_pass: percent to reach instead of the template's own." },
           "max_boost": { "type": "NUMBER", "nullable": true, "description": "make_pass: largest allowed increase, in percent of an item's maximum." },
@@ -285,7 +295,7 @@ RULES:
         if (text.Length > 20000) throw new AiException("That recording is too long. Dictate fewer students at a time.", 413);
 
         var sheet = await _results.GetAsync(userId, resultId) ?? throw new AiException("That result sheet no longer exists.", 404);
-        var items = Calculator.OrderedItems(sheet.Template);
+        var items = Calculator.SheetItems(sheet.Template);
 
         var sb = new StringBuilder();
         sb.AppendLine("A teacher dictated marks and student details into a mark sheet. The text below is a raw speech-to-text transcript.");
@@ -296,7 +306,7 @@ RULES:
         sb.AppendLine("- Keep phrases such as \"full marks\" or \"maximum in everything\" exactly as the teacher said them; do not turn them into numbers.");
         sb.AppendLine("- Keep instructions that are not student data (for example \"remove roll 12\" or \"give everyone 10 in quiz 1\") as their own short line.");
         sb.AppendLine("- Do not add, guess or complete anything that was not said. Keep the teacher's words if unsure.");
-        sb.AppendLine("Assessment items: " + string.Join("; ", items.Select(x => $"{x.Item.Name} (max {Fmt(x.Item.Max)})")));
+        sb.AppendLine("Assessment items: " + string.Join("; ", items.Select(x => $"{x.Label} (max {Fmt(x.Ref.Item.Max)})")));
         if (sheet.Students.Count > 0)
             sb.AppendLine("Students already in the sheet: " + string.Join("; ", sheet.Students.Take(200).Select(s => $"{s.Roll} {s.Name}")));
         sb.AppendLine("Return JSON with a single field \"text\".");

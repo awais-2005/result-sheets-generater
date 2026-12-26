@@ -10,7 +10,10 @@
   </div>
   @if (Model.Templates.Count > 0)
   {
-    <a class="btn primary" asp-controller="Templates" asp-action="New">New template</a>
+    <div class="actions">
+      <a class="btn" asp-controller="Templates" asp-action="New" asp-route-lab="true">New lab template</a>
+      <a class="btn primary" asp-controller="Templates" asp-action="New">New template</a>
+    </div>
   }
 </div>
 
@@ -52,6 +55,8 @@
         <article class="tile">
           <div>
             <h3>@t.Name</h3>
+            @if (t.IsLab) { <span class="chip">Lab template</span> }
+            else if (t.HasLab) { <span class="chip">Theory + lab</span> }
             <p class="muted">@(string.IsNullOrEmpty(t.Subject) ? "No subject set" : t.Subject)</p>
           </div>
           <div class="tile-foot">

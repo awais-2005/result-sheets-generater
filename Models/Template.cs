@@ -3,7 +3,7 @@ namespace ResultSheetGenerator.Models;
 // The classes in this folder are the shapes the browser sends and receives, and what Calculator and ExcelExporter work on.
 // The database tables (code first) are defined in /Entities; Data/Mapping.cs converts between the two.
 
-public enum ItemKind { Quiz, Assignment, Project, Presentation, Mid, Final }
+public enum ItemKind { Quiz, Assignment, Project, Presentation, Mid, Final, LabTask, OpenEnded, LabFinal }
 
 /// <summary>One assessed thing: a quiz, an assignment, a mid question, a final question...</summary>
 public class Item
@@ -34,6 +34,15 @@ public class Template
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+
+    /// <summary>True for a lab template (lab tasks, open ended lab / project, final lab).</summary>
+    public bool IsLab { get; set; }
+    /// <summary>Theory template only: the lab template linked to this course. Null = the course has no lab.</summary>
+    public string? LabTemplateId { get; set; }
+    /// <summary>The linked lab template itself. Filled when reading; sent by the editor to create or update it.</summary>
+    public Template? Lab { get; set; }
+    /// <summary>Theory template with a lab: share of the course total that comes from the lab, in percent.</summary>
+    public double LabShare { get; set; } = 25;
 
     public string University { get; set; } = "";
     public string Faculty { get; set; } = "";

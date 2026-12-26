@@ -512,3 +512,40 @@ body.ai-open main { max-width: none; margin: 0 410px 0 0; }
 .change-notes { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); max-height: 150px; overflow-y: auto; }
 
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+
+/* ------------------------------------------------------------ labs, and marks below 50% */
+.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-weight: 500; }
+.check input { width: auto; margin: 0; }
+table.grid td.low, table.grid tbody tr:hover td.low { background: #f4cccc; color: #9c0006; }
+table.marks td input.low, table.marks td input.low:hover { background: #f4cccc; color: #9c0006; }
+table.marks td input.low:focus { background: #fbe4e4; }
+
+/* ------------------------------------------------------------ student hover summary */
+.btn[aria-pressed="true"] { background: var(--brand-wash-2); color: var(--brand-ink); border-color: var(--brand); }
+.peek { position: fixed; z-index: 60; width: max-content; max-width: min(480px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: hidden; pointer-events: none; padding: 14px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 36px rgba(6, 78, 59, .2); font-size: 13px; }
+.peek[hidden] { display: none; }
+.peek small { font-weight: 400; color: var(--muted); }
+.peek-head, .peek-total, .peek-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.peek-head b { display: block; font-size: 15px; }
+.peek-total { margin-top: 10px; padding: 7px 10px; border-radius: 8px; background: var(--head); }
+.peek-total b { font-size: 16px; }
+.peek h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.peek-parts { display: flex; gap: 20px; }
+.peek-parts > div { min-width: 190px; }
+.peek-parts > div:empty { display: none; }
+.peek-row { padding: 2px 6px; border-radius: 5px; }
+.peek-sum { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; font-weight: 600; }
+.peek-chips { display: flex; flex-wrap: wrap; gap: 5px; max-width: 420px; }
+
+/* ------------------------------------------------------------ teacher's highlight rules */
+table.grid td.fmt-red, table.grid tbody tr:hover td.fmt-red, table.marks td input.fmt-red, table.marks td input.fmt-red:hover, .peek-row.fmt-red, .peek-total.fmt-red, .fmt-rule select.fmt-red { background-color: #f4cccc; color: #9c0006; }
+table.grid td.fmt-orange, table.grid tbody tr:hover td.fmt-orange, table.marks td input.fmt-orange, table.marks td input.fmt-orange:hover, .peek-row.fmt-orange, .peek-total.fmt-orange, .fmt-rule select.fmt-orange { background-color: #fce4d6; color: #833c0b; }
+table.grid td.fmt-yellow, table.grid tbody tr:hover td.fmt-yellow, table.marks td input.fmt-yellow, table.marks td input.fmt-yellow:hover, .peek-row.fmt-yellow, .peek-total.fmt-yellow, .fmt-rule select.fmt-yellow { background-color: #fff2cc; color: #7f6000; }
+table.grid td.fmt-green, table.grid tbody tr:hover td.fmt-green, table.marks td input.fmt-green, table.marks td input.fmt-green:hover, .peek-row.fmt-green, .peek-total.fmt-green, .fmt-rule select.fmt-green { background-color: #b7e1cd; color: #0b3d24; }
+table.grid td.fmt-blue, table.grid tbody tr:hover td.fmt-blue, table.marks td input.fmt-blue, table.marks td input.fmt-blue:hover, .peek-row.fmt-blue, .peek-total.fmt-blue, .fmt-rule select.fmt-blue { background-color: #cfe2f3; color: #1c4587; }
+dialog.modal.fmt-modal { width: min(600px, calc(100vw - 24px)); max-width: none; }
+.fmt-modal .modal-in { max-width: none; width: auto; }
+.fmt-rules { display: grid; gap: 8px; margin: 12px 0; }
+.fmt-rule { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fmt-rule select { width: auto; }
+.fmt-rule input { width: 70px; }

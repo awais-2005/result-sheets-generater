@@ -1,6 +1,6 @@
 # Result Sheet Generator
 
-ASP.NET Core **MVC** (.NET 10) + **SQLite** (EF Core, code first) + ASP.NET Core Identity + ClosedXML + Gemini.
+ASP.NET Core **MVC** (.NET 10) + **SQLite** (EF Core, code first) + ASP.NET Core Identity + Gemini. The Excel export uses its own small writer (ClosedXML only reads files attached to the assistant).
 
 A teacher describes a course once (template), then enters students and marks by typing, pasting, attaching a list or **speaking**. The Department sheet, OBE sheet and an Excel workbook with live formulas are generated.
 
@@ -46,6 +46,25 @@ A teacher describes a course once (template), then enters students and marks by 
 | Assistant | Minimisable sidebar on the result page. Gemini returns operations (add/update/remove student, set/clear marks, sort); the grid shows them in yellow and the teacher accepts or undoes (undo works for several steps back). Chat history is stored per sheet, and the assistant is told what it did and what you accepted or undid. Accepts pasted lists and CSV/XLSX/TXT/PDF/photo attachments. |
 | Voice | Mic -> speech to text (browser engine, free and live; or Gemini for browsers without it such as Firefox) -> Gemini tidies the transcript -> you edit and confirm -> Gemini returns the operations -> applied with Accept / Undo. |
 | Errors | Toasts for results and problems, dialogs for confirmations, JSON errors with plain-language messages and a list of what to fix, friendly 404/500/database pages, unsaved-change warning, save queue so rapid edits never overlap. |
+
+## Labs
+
+- A course template can switch on **This course has a lab**: create a new lab template or pick an existing one, then edit it on the **Lab** tab. Lab templates can also be created on their own.
+- Lab marks: lab tasks (60), open ended lab / project (15), final lab (25). Each lab task and final item belongs to a lab CLO; open ended marks are split equally between the lab CLOs.
+- Course total = theory x (100 - lab share) + lab x lab share (default 25%).
+- Existing result sheets keep their old shape. To add a lab to a course, edit its template and start a new sheet.
+
+## Excel layout
+
+`Resources/` holds the styles, theme, logo and layout taken from the department's workbook (no student data).
+`Services/ExcelExporter.cs` lays out the sheets; `Services/XlsxWriter.cs` writes the file.
+Type ", Faisalabad Campus" at the end of the University field to print the campus on its own line.
+
+## Updating a deployed server
+
+1. Stop the app and copy the database file somewhere safe.
+2. Deploy the new code and build as usual. Keep your existing database, settings and secrets.
+3. Start the app. `Data/SchemaUpgrade.cs` adds the three new columns to the `Templates` table and keeps every row.
 
 ## Structure
 

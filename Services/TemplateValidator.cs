@@ -9,7 +9,8 @@ public static class TemplateValidator
     private static readonly Dictionary<string, string> Labels = new()
     {
         ["Quiz"] = "Quizzes", ["Assignment"] = "Assignments", ["Project"] = "Project",
-        ["Presentation"] = "Presentation", ["Mid"] = "Mid term", ["Final"] = "Final term"
+        ["Presentation"] = "Presentation", ["Mid"] = "Mid term", ["Final"] = "Final term",
+        ["LabTask"] = "Lab tasks", ["OpenEnded"] = "Open ended lab / project", ["LabFinal"] = "Final lab"
     };
 
     /// <summary>Returns one plain-language message per problem; an empty list means the template can be saved.</summary>
@@ -22,6 +23,10 @@ public static class TemplateValidator
 
         if (t.Clos.Count == 0) errors.Add("Add at least one CLO.");
         if (t.Clos.All(c => c.Items.Count == 0)) errors.Add("Add at least one assessment (a quiz, assignment, mid or final question).");
+
+        if (t.Clos.SelectMany(c => c.Items).Any(i => Calculator.IsLabKind(i.Kind) != t.IsLab))
+            errors.Add(t.IsLab ? "A lab template can only hold lab tasks, open ended lab and final lab items."
+                               : "Lab items belong in the lab template, not in the theory template.");
 
         foreach (var c in t.Clos)
             foreach (var i in c.Items)

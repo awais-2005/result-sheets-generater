@@ -37,6 +37,12 @@ public class StudentCalc
     public string Grade { get; set; } = "";
     public List<CloCalc> Clos { get; set; } = new();
     public Dictionary<string, double> Plos { get; set; } = new();
+
+    /// <summary>Only for a course with a linked lab: the lab result, and how the course total is made up.</summary>
+    public StudentCalc? Lab { get; set; }
+    public double TheoryPart { get; set; }
+    public double LabPart { get; set; }
+    public double CourseTotal { get; set; }
 }
 
 public class ResultCalc
@@ -47,6 +53,10 @@ public class ResultCalc
     public List<CloInfo> Clos { get; set; } = new();
     public List<string> Plos { get; set; } = new();
     public List<StudentCalc> Students { get; set; } = new();
+
+    /// <summary>Set when the course has a linked lab. Students are in the same order as above.</summary>
+    public ResultCalc? Lab { get; set; }
+    public double LabShare { get; set; }
 }
 
 /// <summary>
@@ -59,13 +69,35 @@ public static class Calculator
 
     public static string GroupOf(ItemKind k) => k switch
     {
-        ItemKind.Mid => "Mid",
-        ItemKind.Final => "Final",
+        ItemKind.Mid or ItemKind.OpenEnded => "Mid",
+        ItemKind.Final or ItemKind.LabFinal => "Final",
         _ => "Internal"
     };
 
+    public static bool IsLabKind(ItemKind k) => k is ItemKind.LabTask or ItemKind.OpenEnded or ItemKind.LabFinal;
+
+    /// <summary>
+    /// The items that count towards one CLO, each with the share that goes to this CLO.
+    /// In a lab the open ended lab / project is split equally between the CLOs (as in the department workbook);
+    /// every other item belongs wholly to its own CLO.
+    /// </summary>
+    public static List<(Item Item, double Share)> CloItems(Template t, Clo c)
+    {
+        if (!t.IsLab) return c.Items.Select(i => (i, 1d)).ToList();
+
+        var own = c.Items.Where(i => i.Kind != ItemKind.OpenEnded).Select(i => (i, 1d)).ToList();
+        var takers = t.Clos.Where(x => x.Items.Any(i => i.Kind != ItemKind.OpenEnded)).ToList();
+        if (takers.Count == 0) takers = t.Clos;
+        if (takers.Contains(c))
+            own.AddRange(t.Clos.SelectMany(x => x.Items).Where(i => i.Kind == ItemKind.OpenEnded).Select(i => (i, 1d / takers.Count)));
+        return own;
+    }
+
     public static List<ItemKind> KindsOf(Clo c) =>
         c.Items.Select(i => i.Kind).Distinct().OrderBy(k => (int)k).ToList();
+
+    public static List<ItemKind> KindsOf(Template t, Clo c) =>
+        CloItems(t, c).Select(x => x.Item.Kind).Distinct().OrderBy(k => (int)k).ToList();
 
     /// <summary>
     /// Factor that turns the raw marks of one assessment type into marks of the department total.
@@ -80,12 +112,13 @@ public static class Calculator
     }
 
     /// <summary>OBE % weight of a kind inside a CLO: override if set, else its share of the CLO's max marks.</summary>
-    public static double KindWeight(Clo c, ItemKind k)
+    public static double KindWeight(Template t, Clo c, ItemKind k)
     {
         if (c.KindWeights != null && c.KindWeights.TryGetValue(k.ToString(), out var w)) return w;
-        var total = c.Items.Sum(i => i.Max);
+        var items = CloItems(t, c);
+        var total = items.Sum(x => x.Item.Max * x.Share);
         if (total <= 0) return 0;
-        var mine = c.Items.Where(i => i.Kind == k).Sum(i => i.Max);
+        var mine = items.Where(x => x.Item.Kind == k).Sum(x => x.Item.Max * x.Share);
         return Math.Round(mine / total * 100, 2);
     }
 
@@ -106,6 +139,21 @@ public static class Calculator
             .ThenBy(x => x.Clo.No)
             .ThenBy(x => (int)x.Item.Kind)
             .ToList();
+    }
+
+    /// <summary>
+    /// Every item of a sheet, theory then lab, with the name the assistant uses for it
+    /// (a lab item that shares its name with a theory item gets "Lab: " in front, as in the browser).
+    /// </summary>
+    public static List<(ItemRef Ref, string Label, bool Lab)> SheetItems(Template t)
+    {
+        var list = new List<(ItemRef, string, bool)>();
+        if (!t.IsLab) list.AddRange(OrderedItems(t).Select(x => (x, x.Item.Name, false)));
+        var used = list.Select(x => x.Item2.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var lab = t.IsLab ? t : t.Lab;
+        if (lab != null)
+            list.AddRange(OrderedItems(lab).Select(x => (x, used.Contains(x.Item.Name.Trim()) ? "Lab: " + x.Item.Name : x.Item.Name, true)));
+        return list;
     }
 
     public static List<GradeBand> DefaultGrades() => new()
@@ -154,6 +202,7 @@ public static class Calculator
                 if (string.IsNullOrWhiteSpace(i.Id)) i.Id = Guid.NewGuid().ToString("N");
                 i.Name ??= "";
             }
+            if (t.IsLab) c.KindWeights.Clear();   // lab CLO scores are plain marks obtained / marks available
             var present = KindsOf(c).Select(k => k.ToString()).ToHashSet();
             foreach (var key in c.KindWeights.Keys.Where(k => !present.Contains(k)).ToList())
                 c.KindWeights.Remove(key);
@@ -162,15 +211,37 @@ public static class Calculator
         if (t.SectionMarks.Count > 0)
         {
             double S(string k) => t.SectionMarks.TryGetValue(k, out var v) ? v : 0;
-            t.EvalWeight = S("Quiz") + S("Assignment") + S("Project") + S("Presentation");
-            t.MidWeight = S("Mid");
-            t.FinalWeight = S("Final");
+            t.EvalWeight = S("Quiz") + S("Assignment") + S("Project") + S("Presentation") + S("LabTask");
+            t.MidWeight = S("Mid") + S("OpenEnded");
+            t.FinalWeight = S("Final") + S("LabFinal");
         }
         if (t.Grades == null || t.Grades.Count == 0) t.Grades = DefaultGrades();
         t.Grades = t.Grades.OrderBy(g => g.MinTotal).ToList();
     }
 
+    /// <summary>Results of a sheet. With a linked lab, the total and grade are for the whole course.</summary>
     public static ResultCalc Calculate(Template t, List<Student> students)
+    {
+        var calc = CalculatePart(t, students);
+        if (t.Lab == null) return calc;
+
+        var lab = CalculatePart(t.Lab, students, t.CloThreshold);
+        calc.Lab = lab;
+        calc.LabShare = t.LabShare;
+        for (var i = 0; i < calc.Students.Count; i++)
+        {
+            var s = calc.Students[i];
+            s.Lab = lab.Students[i];
+            s.TheoryPart = Math.Round(s.Total * (100 - t.LabShare) / 100, 9);
+            s.LabPart = Math.Round(s.Lab.Total * t.LabShare / 100, 9);
+            s.CourseTotal = Math.Round(s.TheoryPart + s.LabPart, 9);
+            s.TotalRounded = Round0(s.CourseTotal);
+            s.Grade = GradeFor(t.Grades, s.TotalRounded);
+        }
+        return calc;
+    }
+
+    private static ResultCalc CalculatePart(Template t, List<Student> students, double? threshold = null)
     {
         var calc = new ResultCalc
         {
@@ -185,7 +256,7 @@ public static class Calculator
             {
                 No = c.No,
                 Plo = c.Plo,
-                Kinds = KindsOf(c).Select(k => new KindInfo { Kind = k.ToString(), Weight = KindWeight(c, k) }).ToList()
+                Kinds = KindsOf(t, c).Select(k => new KindInfo { Kind = k.ToString(), Weight = KindWeight(t, c, k) }).ToList()
             });
         }
 
@@ -204,8 +275,8 @@ public static class Calculator
             var sc = new StudentCalc { Roll = s.Roll, Name = s.Name };
             // Raw marks are scaled to their section: marks x (section marks / total max of the section's items).
             sc.Internal = all.Where(i => GroupOf(i.Kind) == "Internal").Sum(i => Mark(i) * scale[i.Kind]);
-            sc.Mid = all.Where(i => i.Kind == ItemKind.Mid).Sum(i => Mark(i) * scale[i.Kind]);
-            sc.End = all.Where(i => i.Kind == ItemKind.Final).Sum(i => Mark(i) * scale[i.Kind]);
+            sc.Mid = all.Where(i => GroupOf(i.Kind) == "Mid").Sum(i => Mark(i) * scale[i.Kind]);
+            sc.End = all.Where(i => GroupOf(i.Kind) == "Final").Sum(i => Mark(i) * scale[i.Kind]);
             sc.Internal = Math.Round(sc.Internal, 9);
             sc.Mid = Math.Round(sc.Mid, 9);
             sc.End = Math.Round(sc.End, 9);
@@ -217,18 +288,19 @@ public static class Calculator
             {
                 var cc = new CloCalc { No = c.No };
                 double weighted = 0;
-                foreach (var k in KindsOf(c))
+                var cloItems = CloItems(t, c);
+                foreach (var k in KindsOf(t, c))
                 {
                     // blank marks are skipped: excluded from both numerator and denominator
-                    var taken = c.Items.Where(i => i.Kind == k && Has(i)).ToList();
-                    var den = taken.Sum(i => i.Max);
-                    var num = taken.Sum(i => Mark(i));
+                    var taken = cloItems.Where(x => x.Item.Kind == k && Has(x.Item)).ToList();
+                    var den = taken.Sum(x => x.Item.Max * x.Share);
+                    var num = taken.Sum(x => Mark(x.Item) * x.Share);
                     var pct = den > 0 ? num / den * 100 : 0;
                     cc.KindPct[k.ToString()] = pct;
-                    weighted += pct / 100 * KindWeight(c, k);
+                    weighted += pct / 100 * KindWeight(t, c, k);
                 }
                 cc.Weighted = Round0(weighted);
-                cc.Achieved = cc.Weighted >= t.CloThreshold ? "Y" : "N";
+                cc.Achieved = cc.Weighted >= (threshold ?? t.CloThreshold) ? "Y" : "N";
                 sc.Clos.Add(cc);
             }
 

@@ -30,6 +30,9 @@ public static class Mapping
     {
         Id = e.Id.ToString(),
         Name = e.Name,
+        IsLab = e.IsLab,
+        LabTemplateId = e.LabTemplateId?.ToString(),
+        LabShare = e.LabShare,
         University = e.University, Faculty = e.Faculty, Department = e.Department,
         ClassName = e.ClassName, Semester = e.Semester, Batch = e.Batch, Session = e.Session,
         Subject = e.Subject, Teacher = e.Teacher, CrHrs = e.CrHrs,
@@ -52,6 +55,9 @@ public static class Mapping
     public static void Apply(Template m, TemplateEntity e)
     {
         e.Name = Cut(m.Name, 200);
+        e.IsLab = m.IsLab;
+        e.LabTemplateId = !m.IsLab && Guid.TryParse(m.LabTemplateId, out var lab) ? lab : null;
+        e.LabShare = m.LabShare;
         e.University = Cut(m.University, 200);
         e.Faculty = Cut(m.Faculty, 200);
         e.Department = Cut(m.Department, 200);
@@ -113,7 +119,10 @@ public static class Mapping
             Title = e.Title,
             TemplateId = (e.SourceTemplateId ?? e.TemplateId).ToString(),
             Template = e.Template != null ? ToModel(e.Template) : new Template(),
-            Students = students
+            Students = students,
+            Highlights = e.HighlightsJson == null
+                ? HighlightRule.Defaults()
+                : System.Text.Json.JsonSerializer.Deserialize<List<HighlightRule>>(e.HighlightsJson) ?? HighlightRule.Defaults()
         };
     }
 }

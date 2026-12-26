@@ -22,6 +22,10 @@ public class TemplateEntity
     public bool IsSnapshot { get; set; }
 
     public string Name { get; set; } = "";
+    public bool IsLab { get; set; }
+    /// <summary>Theory template: the linked lab template (for a result sheet's copy, the lab's copy).</summary>
+    public Guid? LabTemplateId { get; set; }
+    public double LabShare { get; set; } = 25;
     public string University { get; set; } = "";
     public string Faculty { get; set; } = "";
     public string Department { get; set; } = "";
@@ -86,6 +90,8 @@ public class ResultSessionEntity
     public string OwnerId { get; set; } = "";
     public ApplicationUser? Owner { get; set; }
     public string Title { get; set; } = "";
+    /// <summary>Highlight rules as JSON; null = the default (below 50% red).</summary>
+    public string? HighlightsJson { get; set; }
 
     /// <summary>The template this sheet was started from (informational; the template may be edited or deleted later).</summary>
     public Guid? SourceTemplateId { get; set; }

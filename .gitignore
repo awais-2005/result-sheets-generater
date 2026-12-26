@@ -28,7 +28,7 @@ packages/
 # Local configuration and secrets
 appsettings.Local.json
 appsettings.*.local.json
-.env
+*.env
 .env.*
 
 # Local databases

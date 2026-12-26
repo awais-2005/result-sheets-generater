@@ -585,6 +585,7 @@
       setBusy(true);
       typing(true);
       try {
+        await ctx.save();   // the server works on the saved marks, so save the latest ones first
         const fd = new FormData();
         fd.append('resultId', ctx.id);
         fd.append('message', text);

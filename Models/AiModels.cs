@@ -35,6 +35,28 @@ public class SheetOperation
     [JsonPropertyName("style")] public string? Style { get; set; }
     /// <summary>sort_students: asc (default) or desc.</summary>
     [JsonPropertyName("order")] public string? Order { get; set; }
+    /// <summary>rule: which students. Empty = everyone.</summary>
+    [JsonPropertyName("where")] public List<RuleCondition>? Where { get; set; }
+    /// <summary>rule: "all" (default) or "any" of the conditions.</summary>
+    [JsonPropertyName("match")] public string? Match { get; set; }
+    /// <summary>rule: what to do with the matching students' marks.</summary>
+    [JsonPropertyName("change")] public RuleChange? Change { get; set; }
+}
+
+public class RuleCondition
+{
+    [JsonPropertyName("scope")] public string Scope { get; set; } = "";
+    [JsonPropertyName("unit")] public string? Unit { get; set; }
+    [JsonPropertyName("cmp")] public string Cmp { get; set; } = "";
+    [JsonPropertyName("value")] public double Value { get; set; }
+}
+
+public class RuleChange
+{
+    [JsonPropertyName("action")] public string? Action { get; set; }
+    [JsonPropertyName("scope")] public string Scope { get; set; } = "";
+    [JsonPropertyName("unit")] public string? Unit { get; set; }
+    [JsonPropertyName("value")] public double Value { get; set; }
 }
 
 public class MarkEntry

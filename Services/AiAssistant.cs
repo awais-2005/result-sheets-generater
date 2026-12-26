@@ -83,6 +83,11 @@ public class AiAssistant
         _log.LogInformation("Gemini chat answer: {Raw}", raw);
         var parsed = ParseChat(raw);
 
+        // Rules are worked out here, by the app, and become ordinary set_mark changes.
+        var (operations, notes) = RuleEngine.Expand(sheet, parsed.Operations);
+        parsed.Operations = operations;
+        if (notes.Count > 0) parsed.Reply += " " + string.Join(" ", notes);
+
         var userRecord = message.Trim() + (attached.Count > 0 ? $"\n(Attached: {string.Join(", ", attached)})" : "");
         await _results.AddMessageAsync(resultId, "user", userRecord);
         var summary = parsed.Operations.Count > 0 ? $"{parsed.Operations.Count} change(s) proposed" : null;
@@ -162,11 +167,18 @@ OPERATIONS (field "op"):
 - adjust_marks: amount (negative to subtract); unit "marks" (default) or "percent_of_max" (percent of each item's own maximum). Scope: item, kind (Quiz/Assignment/Project/Presentation/Mid/Final/LabTask/OpenEnded/LabFinal/theory/lab), roll or name, all optional; nothing given = every entered mark of every student. Blank cells stay blank; results are kept between 0 and the item's max. Use it for "add 2 marks to everyone in quiz 1", "give everybody 5% more".
 - scale_marks: factor (1.1 = 10% more, 0.9 = 10% less); same optional scope as adjust_marks.
 - make_pass: raises the entered marks of students so they reach a pass, giving EVERY assessment the same increase (the same percent of its maximum), as little as needed. target: "overall" (total reaches the pass mark), "clo" (every CLO achieved), "plo" (every PLO reaches the CLO threshold) or "all" (all three). Optional: roll or name (one student; otherwise every student who currently falls short), threshold (percent to reach instead of the template's own), max_boost (never raise an assessment by more than this percent of its maximum), kind or item (raise only those). Use it for "make all failed students pass", "pass everyone in all CLOs, PLOs and overall". The numbers are worked out by the app: never compute them yourself.
+- rule: change the marks of students picked by conditions. Use it for any "whoever has X, do Y" request. The app does all the maths.
+  "where": list of {scope, unit, cmp, value}; cmp is < <= > >= == !=; unit is "percent" or "marks". "match": "all" (default) or "any".
+  "change": {action, scope, unit, value}. action: raise_to / lower_to (move the scope's combined value to the target, as little as needed), set_to / add (each mark in the scope; percent means percent of that item's max), multiply (value is the factor).
+  scope is an exact item name, a type (Mid, Final, Quiz, Assignment, Project, LabTask...), "theory", "lab", "total" or "clo:N". "lab", "theory" and "total" are out of 100.
+  roll or name may limit it to one student. A rule reads the marks already in the sheet, not changes from other operations in this same answer.
 - remove_duplicates: removes later students that repeat an earlier roll number.
 - format_names: style "title" (Ali Khan), "upper" or "lower"; roll or name to limit it, otherwise all students.
 - sort_students: sort_by "roll", "name" or "total" (total marks); order "asc" (default) or "desc".
 
 EXAMPLES (answer in this shape):
+Teacher: "who ever have 70+ in lab and have below 50% in mid, increase till 50% of mid"
+{"reply":"Raising Mid to 50% for students with 70 or more in lab and below 50% in Mid.","operations":[{"op":"rule","where":[{"scope":"lab","unit":"percent","cmp":">=","value":70},{"scope":"Mid","unit":"percent","cmp":"<","value":50}],"change":{"action":"raise_to","scope":"Mid","unit":"percent","value":50}}]}
 Teacher: "add a student named M. Maaz, roll 2258035, full marks in everything"
 {"reply":"Added M. Maaz (roll 2258035) with full marks.","operations":[{"op":"add_student","roll":"2258035","name":"M. Maaz","full_marks":true}]}
 Teacher: "Sara Ahmed roll 12 got 8 in quiz 1 and 20 in mid"
@@ -179,7 +191,8 @@ RULES:
 - Marks must be from 0 to the item's max. A mark above the max is a mistake: do not apply it, mention it in your reply and ask.
 - Absent or "not taken" means leave the cell blank (do not use 0). Use 0 only when the teacher says zero.
 - To answer questions (who failed, averages, top students) use CURRENT RESULTS and return no operations. Never invent numbers.
-- For "make X pass" requests use make_pass; do not hand-edit marks to reach a pass.
+- Use make_pass only when the goal is passing (overall, CLO or PLO). A request with its own condition or target (for example "up to 50% of mid") is a rule, not make_pass.
+- If no operation or rule can express a request (for example "top 5 students" or a comparison with the class average), work it out from the marks listed above and return one set_mark for every cell to change. Say in the reply that the teacher should check these numbers. Never refuse only because there is no matching operation.
 - You CAN act on the whole sheet at once (fill_empty, set_mark_all, set_full_marks, clear_mark, sort_students). Never say you cannot do something in bulk: choose the matching operation.
 - Never invent students, rolls or marks. If a roll number, name or item is missing or ambiguous, do not guess: leave that part out and ask in your reply.
 - Keep roll numbers exactly as written, as text. Turn spoken digits into numerals ("two two five eight" -> "2258").
@@ -236,7 +249,7 @@ RULES:
       "items": {
         "type": "OBJECT",
         "properties": {
-          "op": { "type": "STRING", "enum": ["add_student","update_student","remove_student","set_mark","set_mark_all","fill_empty","set_full_marks","adjust_marks","scale_marks","make_pass","clear_mark","sort_students","remove_duplicates","format_names"] },
+          "op": { "type": "STRING", "enum": ["add_student","update_student","remove_student","set_mark","set_mark_all","fill_empty","set_full_marks","adjust_marks","scale_marks","make_pass","rule","clear_mark","sort_students","remove_duplicates","format_names"] },
           "roll": { "type": "STRING", "nullable": true, "description": "Roll number of the student, as text." },
           "name": { "type": "STRING", "nullable": true, "description": "Full name of the student, exactly as the teacher said it. Always fill it for add_student when a name was given." },
           "new_roll": { "type": "STRING", "nullable": true, "description": "update_student only: the corrected roll number." },
@@ -257,9 +270,19 @@ RULES:
           "target": { "type": "STRING", "nullable": true, "description": "make_pass: overall, clo, plo or all." },
           "threshold": { "type": "NUMBER", "nullable": true, "description": "make_pass: percent to reach instead of the template's own." },
           "max_boost": { "type": "NUMBER", "nullable": true, "description": "make_pass: largest allowed increase, in percent of an item's maximum." },
-          "style": { "type": "STRING", "nullable": true, "description": "format_names: title, upper or lower." }
+          "style": { "type": "STRING", "nullable": true, "description": "format_names: title, upper or lower." },
+          "match": { "type": "STRING", "nullable": true, "description": "rule: all or any." },
+          "where": {
+            "type": "ARRAY", "nullable": true,
+            "items": { "type": "OBJECT", "properties": { "scope": { "type": "STRING" }, "unit": { "type": "STRING", "enum": ["percent","marks"] }, "cmp": { "type": "STRING", "enum": ["<","<=",">",">=","==","!="] }, "value": { "type": "NUMBER" } }, "required": ["scope", "unit", "cmp", "value"] }
+          },
+          "change": {
+            "type": "OBJECT", "nullable": true,
+            "properties": { "action": { "type": "STRING", "enum": ["raise_to","lower_to","set_to","add","multiply"] }, "scope": { "type": "STRING" }, "unit": { "type": "STRING", "enum": ["percent","marks"] }, "value": { "type": "NUMBER" } },
+            "required": ["action", "scope", "unit", "value"]
+          }
         },
-        "propertyOrdering": ["op", "roll", "name", "full_marks", "marks", "item", "mark", "new_roll", "new_name", "kind", "amount", "unit", "factor", "target", "threshold", "max_boost", "style", "sort_by", "order"],
+        "propertyOrdering": ["op", "roll", "name", "full_marks", "marks", "item", "mark", "new_roll", "new_name", "kind", "amount", "unit", "factor", "target", "threshold", "max_boost", "style", "sort_by", "order", "match", "where", "change"],
         "required": ["op"]
       }
     }

@@ -499,16 +499,12 @@
         <div class="change-sum"><b>${esc(entry.summary)}</b><span class="state">${stateText}</span></div>
         ${entry.warnings.length ? `<ul class="change-warn">${entry.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
         ${entry.notes && entry.notes.length ? `<ul class="change-notes">${entry.notes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-        ${detailsHtml(entry.ops)}
         ${entry.status !== 'undone' ? `<div class="change-actions">
           <button class="btn sm" type="button" data-chg="undo" ${topUndoable ? '' : 'disabled title="Undo the newer changes first"'}>Undo</button>
           ${entry.status === 'pending' ? '<button class="btn sm primary" type="button" data-chg="accept">Accept</button>' : ''}
         </div>` : ''}`;
     }
     const renderCards = () => stack.forEach(renderCard);
-
-    /** Lets the teacher see exactly what the assistant sent, so a wrong result can be explained and reported. */
-    const detailsHtml = ops => `<details class="change-raw"><summary>Show what the assistant sent</summary><pre>${esc(JSON.stringify(ops, null, 1))}</pre></details>`;
 
     async function accept(entry) {
       if (entry.status !== 'pending') return;
@@ -602,7 +598,7 @@
             if (out.warnings.length) {
               const card = document.createElement('div');
               card.className = 'change undone';
-              card.innerHTML = `<div class="change-sum"><b>Nothing was changed</b></div><ul class="change-warn">${out.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>${detailsHtml(res.operations)}`;
+              card.innerHTML = `<div class="change-sum"><b>Nothing was changed</b></div><ul class="change-warn">${out.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>`;
               el.appendChild(card);
             }
             api.send('POST', `/api/ai/messages/${res.messageId}/outcome`, { status: 'undone', summary: 'No changes were applied' }).catch(() => {});

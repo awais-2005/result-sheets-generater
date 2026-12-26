@@ -105,7 +105,7 @@ async function resultEditor(id) {
     }, 1500);
   }
 
-  /** Before leaving the marks tab or downloading: the assistant's pending changes must be accepted or undone. */
+  /** Before downloading: the assistant's pending changes must be accepted or undone. */
   async function settle() {
     if (!hold.pending) return true;
     const c = await ui.choice('The assistant changed the sheet and you have not decided on it yet.',
@@ -199,6 +199,19 @@ async function resultEditor(id) {
           `<button class="tab ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}
       </div>
       <div id="body"></div>`;
+    if (hold.pending) setStatus('Waiting for you to accept or undo the assistant\'s changes', 'dirty');
+    else if (dirty) setStatus('Unsaved changes', 'dirty');
+    body();
+  }
+
+  /** Works out the result sheets from what is on screen, including changes that are not accepted or saved yet. */
+  let calcRun = 0;
+  async function loadCalc() {
+    const run = ++calcRun;
+    const ids = r.students.map(s => s.cid);
+    const result = await api.send('POST', `/api/results/${id}/preview`, r.students);
+    if (run !== calcRun) return;   // a newer request is on its way
+    calc = result; calcIds = ids;
     body();
   }
 
@@ -338,7 +351,7 @@ async function resultEditor(id) {
   const ctx = window.SheetCtx = {
     id, r, items, hold, hl, newCid,
     get editCount() { return edits; },
-    rerender() { if (isMarks(tab)) body(); },
+    rerender() { if (isMarks(tab)) body(); else loadCalc().catch(err => ui.error(err)); },
     markDirty, save,
     snapshot() { return JSON.parse(JSON.stringify(r.students)); },
     restore(snap) { r.students.splice(0, r.students.length, ...snap); hl.clear(); ctx.rerender(); },
@@ -489,15 +502,14 @@ async function resultEditor(id) {
           break;
         case 'tab': {
           if (b.dataset.tab === tab) break;
-          if (isMarks(tab)) { if (!await settle()) break; await save(); }
+          // Pending assistant changes stay pending, so the teacher can check them on every sheet first.
+          if (isMarks(tab) && !hold.pending) await save();
           tab = b.dataset.tab;
+          calc = null; shell();
           if (!isMarks(tab)) {
-            calc = null; shell();
-            const ids = r.students.map(s => s.cid);
-            try { calc = await api.get(`/api/results/${id}/preview`); calcIds = ids; }
+            try { await loadCalc(); }
             catch (err) { tab = TABS[0][0]; shell(); throw err; }
           }
-          shell();
           break;
         }
       }

@@ -39,7 +39,6 @@
     <nav aria-label="Main">
       @if (signedIn)
       {
-        <a asp-controller="Home" asp-action="Sheets" class="@(current == "sheets" ? "on" : "")">Result sheets</a>
         <details class="user-menu">
           <summary aria-label="Account menu"><span class="avatar" aria-hidden="true">@(initial)@if (!string.IsNullOrEmpty(picture)){<img src="@picture" alt="" referrerpolicy="no-referrer" onerror="this.remove()">}</span><span class="user-name">@displayName</span></summary>
           <div class="menu-pop">

@@ -46,6 +46,14 @@ public class ResultsApiController : ControllerBase
         return result == null ? Missing() : Ok(Calculator.Calculate(result.Template, result.Students));
     }
 
+    /// <summary>Preview of the marks on screen, which may not be saved yet. Nothing is stored.</summary>
+    [HttpPost("{id:guid}/preview")]
+    public async Task<IActionResult> PreviewUnsaved(Guid id, [FromBody] List<Student> students)
+    {
+        var result = await _results.GetAsync(this.UserId(), id);
+        return result == null ? Missing() : Ok(Calculator.Calculate(result.Template, students));
+    }
+
     [HttpGet("{id:guid}/download")]
     public async Task<IActionResult> Download(Guid id)
     {

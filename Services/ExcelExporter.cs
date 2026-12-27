@@ -18,15 +18,14 @@ public static class ExcelExporter
     private const int LObeMaxRow = 19, LObeFirst = 20;
     private const int DeptFirst = 14, LabDeptFirst = 13;
 
-    public static byte[] Build(Template t, List<Student> students, List<HighlightRule>? rules = null)
+    public static byte[] Build(Template t, List<Student> students)
     {
-        rules ??= HighlightRule.Defaults();
         var theory = t.IsLab ? null : t;
         var lab = t.IsLab ? t : t.Lab;
         var ab = Abbreviation(t.Subject);
         string Named(string suffix) => SheetName(ab == "" ? suffix : suffix == "" ? ab : ab + (suffix == "L" ? "L" : " " + suffix));
 
-        Sheet New(string name, string layout) => new(name, WorkbookAssets.Layouts[layout]) { Rules = rules };
+        Sheet New(string name, string layout) => new(name, WorkbookAssets.Layouts[layout]);
 
         var paper = theory == null ? null : New(Named("Paper"), "paper");
         var theoryObe = theory == null ? null : New(Named("Theory OBE"), "theoryObe");
@@ -86,33 +85,21 @@ public static class ExcelExporter
 
     private static int LastRow(int first, List<Student> students) => first + Math.Max(students.Count, 1) - 1;
 
-    /// <summary>The teacher's rules, as percentages of <paramref name="max"/> (a number or a cell). Earlier rules win.</summary>
-    private static void Shade(Sheet s, int col, int first, int last, string max)
+    // Conditional formatting is only what the department's workbook has, on the same columns.
+    // The teacher's own highlight rules are for the web page and never go into the file.
+    private static void When(Sheet s, int col, int first, int last, string op, Highlight look, params string[] values) =>
+        s.When($"{At(first, col)}:{At(last, col)}", op, look, values);
+
+    /// <summary>The "79 or more is green, this or less is red" pair of the total columns.</summary>
+    private static void TotalColours(Sheet s, int col, int first, int last, string redUpTo)
     {
-        var cell = At(first, col);
-        foreach (var rule in s.Rules)
-        {
-            var test = rule.Op switch
-            {
-                "atleast" => $"{cell}*100>={Num(rule.From)}*{max}",
-                "between" => $"{cell}*100>={Num(rule.From)}*{max},{cell}*100<={Num(rule.To ?? rule.From)}*{max}",
-                _ => $"{cell}*100<{Num(rule.From)}*{max}"
-            };
-            s.When($"{cell}:{At(last, col)}", $"AND(ISNUMBER({cell}),ISNUMBER({max}),{test})",
-                Enum.Parse<Highlight>(rule.Color, ignoreCase: true));
-        }
+        When(s, col, first, last, "greaterThanOrEqual", Highlight.Green, "79");
+        When(s, col, first, last, "lessThanOrEqual", Highlight.Red, redUpTo);
     }
 
-    /// <summary>The rules against the maximum held in <paramref name="maxRow"/> of the same column.</summary>
-    private static void ShadeByRow(Sheet s, int col, int first, int last, int maxRow) =>
-        Shade(s, col, first, last, $"{Col(col)}${maxRow}");
-
-    /// <summary>Red fill for a number below a fixed value.</summary>
-    private static void RedBelow(Sheet s, int col, int first, int last, double limit) =>
-        s.When($"{At(first, col)}:{At(last, col)}", $"AND(ISNUMBER({At(first, col)}),{At(first, col)}<{Num(limit)})", Highlight.Red);
-
-    private static void RedWhenEquals(Sheet s, int col, int first, int last, string text) =>
-        s.When($"{At(first, col)}:{At(last, col)}", $"{At(first, col)}={Quote(text)}", Highlight.Red);
+    /// <summary>Red text in the theory OBE sheet: a score under the threshold, or "N".</summary>
+    private static void RedTextBelow(Sheet s, int col, int first, int last, double limit) =>
+        When(s, col, first, last, "lessThan", Highlight.RedText, Num(limit));
 
     private static double SectionTarget(Template t, ItemKind k)
     {
@@ -200,7 +187,6 @@ public static class ExcelExporter
             s.Number(PaperMaxRow, c, x.Item.Max);
             for (var i = 0; i < students.Count; i++)
                 if (MarkOf(students[i], x.Item) is double m) s.Number(PaperFirst + i, c, m);
-            ShadeByRow(s, c, PaperFirst, last, PaperMaxRow);
         }
 
         // mid term questions
@@ -308,10 +294,8 @@ public static class ExcelExporter
 
         if (students.Count > 0)
         {
-            foreach (var c in new[] { lay.MidTotal, lay.Sessional, lay.FinalTotal }) ShadeByRow(s, c, PaperFirst, last, PaperMaxRow);
-            Shade(s, lay.Total, PaperFirst, last, "100");
-            var top = At(PaperFirst, lay.Total);
-            s.When($"{top}:{At(last, lay.Total)}", $"AND(ISNUMBER({top}),{top}>=79)", Highlight.Green);
+            TotalColours(s, lay.Total, PaperFirst, last, "49");
+            if (quizzes.Count > 0) When(s, lay.Item[quizzes[0].Item.Id], PaperFirst, last, "equal", Highlight.RedText, "\"A\"");
         }
         return lay;
     }
@@ -426,7 +410,6 @@ public static class ExcelExporter
                     // blank marks are skipped in both the marks obtained and the marks available
                     list.Add($"IFERROR(SUM({range})/SUMPRODUCT(--ISNUMBER({range}),{maxRange}),0)*{Col(col)}$18");
                 }
-                if (mine.Count > 0 && students.Count > 0) ShadeByRow(s, col, TObeFirst, last, TObeMaxRow);
                 col++;
             }
 
@@ -450,8 +433,8 @@ public static class ExcelExporter
             }
             if (students.Count > 0)
             {
-                RedBelow(s, wt, TObeFirst, last, t.CloThreshold);
-                RedWhenEquals(s, achieved, TObeFirst, last, "N");
+                RedTextBelow(s, wt, TObeFirst, last, t.CloThreshold);
+                When(s, achieved, TObeFirst, last, "equal", Highlight.RedText, "\"N\"");
             }
             col += 2;
         }
@@ -498,7 +481,11 @@ public static class ExcelExporter
                 if (students.Count > 0 && mapped.Count > 0)
                     s.Formula(r, col, $"ROUND(AVERAGE({string.Join(",", mapped.Select(m => At(r, m)))}),0)");
             }
-            if (students.Count > 0) RedBelow(s, col, first, last, t.CloThreshold);
+            if (students.Count > 0)
+            {
+                if (first == TObeFirst) RedTextBelow(s, col, first, last, t.CloThreshold);
+                else When(s, col, first, last, "lessThanOrEqual", Highlight.RedBlackText, Num(t.CloThreshold - 1));
+            }
             col++;
         }
         s.Block(kpiRow, start, maxRow, col - 1, protoKpi, Shift(protoMax, 1));
@@ -550,7 +537,6 @@ public static class ExcelExporter
             lay.Item[x.Item.Id] = c;
             for (var i = 0; i < students.Count; i++)
                 if (MarkOf(students[i], x.Item) is double m) s.Number(LabFirst + i, c, m);
-            if (students.Count > 0) ShadeByRow(s, c, LabFirst, last, LabMaxRow);
         }
         void Raw(ItemRef x, string proto, int number)
         {
@@ -630,17 +616,7 @@ public static class ExcelExporter
             s.Formula(r, lay.Total, $"SUM({At(r, lay.Tasks)},{At(r, lay.Open)},{At(r, lay.Final)})");
         }
 
-        if (students.Count > 0)
-        {
-            ShadeByRow(s, lay.TaskTotal, LabFirst, last, LabMaxRow);
-            foreach (var (c, max) in new[] { (lay.Tasks, Marks(ItemKind.LabTask)), (lay.Open, Marks(ItemKind.OpenEnded)), (lay.Final, Marks(ItemKind.LabFinal)) })
-                Shade(s, c, LabFirst, last, Num(max));
-            var top = At(LabFirst, lay.Final);
-            s.When($"{top}:{At(last, lay.Final)}", $"AND(ISNUMBER({top}),{top}>={Num(Marks(ItemKind.LabFinal) / 2)})", Highlight.Green);
-            Shade(s, lay.Total, LabFirst, last, "100");
-            top = At(LabFirst, lay.Total);
-            s.When($"{top}:{At(last, lay.Total)}", $"AND(ISNUMBER({top}),{top}>=79)", Highlight.Green);
-        }
+        if (students.Count > 0) TotalColours(s, lay.Total, LabFirst, last, "50");
 
         // heading
         var end = Math.Max(lay.Total, 14);
@@ -744,7 +720,6 @@ public static class ExcelExporter
                     var sum = column.Share == 1 ? $"SUM({list})" : $"SUM({list})/{Num(Math.Round(1 / column.Share))}";
                     s.Formula(r, col, $"IF(COUNT({list})=0,\"\",{sum})");
                 }
-                if (column.Items.Count > 0 && students.Count > 0) ShadeByRow(s, col, LObeFirst, last, LObeMaxRow);
                 col++;
             }
 
@@ -781,12 +756,6 @@ public static class ExcelExporter
                 });
                 s.Formula(r, score, $"ROUND({string.Join("+", terms)},0)");
                 s.Formula(r, achieved, $"IF({At(r, score)}>={Num(t.CloThreshold)},\"Y\",\"N\")");
-            }
-            if (students.Count > 0)
-            {
-                ShadeByRow(s, total, LObeFirst, last, LObeMaxRow);
-                RedBelow(s, score, LObeFirst, last, t.CloThreshold);
-                RedWhenEquals(s, achieved, LObeFirst, last, "N");
             }
             col = achieved + 1;
         }
@@ -881,12 +850,7 @@ public static class ExcelExporter
             s.Formula(r, 7, $"SUM(D{r}:F{r})");
             s.Formula(r, 8, Grade(t, $"ROUND(G{r},0)"));
         }
-        if (students.Count > 0)
-        {
-            foreach (var (c, max) in new[] { (4, tasks), (5, open), (6, final) }) Shade(s, c, LabDeptFirst, last, Num(max));
-            Shade(s, 7, LabDeptFirst, last, "100");
-            RedWhenEquals(s, 8, LabDeptFirst, last, "F");
-        }
+        if (students.Count > 0 && final > 0) When(s, 6, LabDeptFirst, last, "lessThan", Highlight.Pink, Num(final / 4));
     }
 
     // ------------------------------------------------------------------ AP (department result)
@@ -937,10 +901,8 @@ public static class ExcelExporter
         }
         if (students.Count > 0)
         {
-            foreach (var (c, max) in new[] { (4, t.EvalWeight), (5, t.MidWeight), (6, t.FinalWeight), (7, keep), (8, share) })
-                if (max > 0) Shade(s, c, DeptFirst, last, Num(max));
-            Shade(s, 9, DeptFirst, last, "100");
-            RedWhenEquals(s, 10, DeptFirst, last, "F");
+            if (t.FinalWeight > 0) When(s, 6, DeptFirst, last, "lessThan", Highlight.Pink, Num(t.FinalWeight / 4));
+            When(s, 9, DeptFirst, last, "notBetween", Highlight.StrongRed, "50", "100");
         }
     }
 }

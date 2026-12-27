@@ -34,7 +34,7 @@ public class ResultsApiController : ControllerBase
         return saved == null ? Missing() : Ok(saved);
     }
 
-    /// <summary>Save the colour rules used on the web tables and in the Excel file.</summary>
+    /// <summary>Save the colour rules used on the web page only; the Excel file keeps the official formatting.</summary>
     [HttpPut("{id:guid}/highlights")]
     public async Task<IActionResult> Highlights(Guid id, [FromBody] List<HighlightRule> rules) =>
         await _results.SetHighlightsAsync(this.UserId(), id, rules) ? NoContent() : Missing();
@@ -46,21 +46,13 @@ public class ResultsApiController : ControllerBase
         return result == null ? Missing() : Ok(Calculator.Calculate(result.Template, result.Students));
     }
 
-    /// <summary>Preview of the marks on screen, which may not be saved yet. Nothing is stored.</summary>
-    [HttpPost("{id:guid}/preview")]
-    public async Task<IActionResult> PreviewUnsaved(Guid id, [FromBody] List<Student> students)
-    {
-        var result = await _results.GetAsync(this.UserId(), id);
-        return result == null ? Missing() : Ok(Calculator.Calculate(result.Template, students));
-    }
-
     [HttpGet("{id:guid}/download")]
     public async Task<IActionResult> Download(Guid id)
     {
         var result = await _results.GetAsync(this.UserId(), id);
         if (result == null) return Missing();
 
-        var bytes = ExcelExporter.Build(result.Template, result.Students, result.Highlights);
+        var bytes = ExcelExporter.Build(result.Template, result.Students);
         var safe = new string((result.Title ?? "result").Where(ch => char.IsLetterOrDigit(ch) || ch == ' ' || ch == '-').ToArray()).Trim();
         if (safe == "") safe = "result";
         return File(bytes, XlsxType, safe.Replace(' ', '_') + ".xlsx");

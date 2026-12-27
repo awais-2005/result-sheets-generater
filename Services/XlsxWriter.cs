@@ -41,8 +41,8 @@ public static class WorkbookAssets
         JsonSerializer.Deserialize<Dictionary<string, SheetLayout>>(Read("layout.json"), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 }
 
-/// <summary>Conditional formats used by the exporter.</summary>
-public enum Highlight { Red = 0, Green = 1, Orange = 2, Yellow = 3, Blue = 4 }
+/// <summary>The looks of the conditional formats found in the department's workbook.</summary>
+public enum Highlight { Green = 0, Red = 1, RedBlackText = 2, Pink = 3, StrongRed = 4, RedText = 5 }
 
 public sealed class Sheet
 {
@@ -60,14 +60,11 @@ public sealed class Sheet
     internal readonly List<string> Merges = new();
     internal readonly Dictionary<int, double> ColWidths = new();
     internal readonly Dictionary<int, double> RowHeights = new();
-    internal readonly List<(string Range, string Formula, Highlight Look)> Conditions = new();
+    internal readonly List<(string Range, string Operator, string[] Values, Highlight Look)> Conditions = new();
     /// <summary>Logo size in EMU; null = no logo.</summary>
     public (int Cx, int Cy)? Logo { get; set; }
     public int Zoom { get; set; } = 90;
     public bool Selected { get; set; }
-
-    /// <summary>The teacher's colour rules for marks and totals.</summary>
-    public IReadOnlyList<Models.HighlightRule> Rules { get; set; } = Models.HighlightRule.Defaults();
 
     public Sheet(string name, SheetLayout layout)
     {
@@ -141,7 +138,8 @@ public sealed class Sheet
         if (Layout.Heights.TryGetValue(protoRow.ToString(CultureInfo.InvariantCulture), out var h)) RowHeights[row] = h;
     }
 
-    public void When(string range, string formula, Highlight look) => Conditions.Add((range, formula, look));
+    /// <summary>A "cell value is ..." rule, as the department's workbook uses them.</summary>
+    public void When(string range, string op, Highlight look, params string[] values) => Conditions.Add((range, op, values, look));
 }
 
 /// <summary>Writes sheets to an .xlsx file using the department workbook's style table.</summary>
@@ -216,15 +214,15 @@ public static class XlsxWriter
     {
         var root = XDocument.Load(new MemoryStream(WorkbookAssets.Styles)).Root!;
 
-        XElement Dxf(string fill, string font) => new(Main + "dxf",
-            new XElement(Main + "font", new XElement(Main + "color", new XAttribute("rgb", font))),
-            new XElement(Main + "fill", new XElement(Main + "patternFill", new XAttribute("patternType", "solid"),
+        XElement Dxf(string? fill, string? font) => new(Main + "dxf",
+            font == null ? null : new XElement(Main + "font", new XElement(Main + "color", new XAttribute("rgb", font))),
+            fill == null ? null : new XElement(Main + "fill", new XElement(Main + "patternFill", new XAttribute("patternType", "solid"),
                 new XElement(Main + "fgColor", new XAttribute("rgb", fill)), new XElement(Main + "bgColor", new XAttribute("rgb", fill)))));
 
-        // Order must match the Highlight enum. The colours are the ones the original workbook uses.
-        root.Element(Main + "dxfs")!.ReplaceWith(new XElement(Main + "dxfs", new XAttribute("count", 5),
-            Dxf("FFF4CCCC", "FF9C0006"), Dxf("FFB7E1CD", "FF000000"),
-            Dxf("FFFCE4D6", "FF833C0B"), Dxf("FFFFF2CC", "FF7F6000"), Dxf("FFCFE2F3", "FF1C4587")));
+        // Order must match the Highlight enum. These are the looks of the original workbook.
+        root.Element(Main + "dxfs")!.ReplaceWith(new XElement(Main + "dxfs", new XAttribute("count", 6),
+            Dxf("FFB7E1CD", null), Dxf("FFF4CCCC", null), Dxf("FFF4CCCC", "FF000000"),
+            Dxf("FFFFC7CE", "FF9C0006"), Dxf("FFFF8080", null), Dxf(null, "FF9C0006")));
 
         var xfs = root.Element(Main + "cellXfs")!;
         var list = xfs.Elements(Main + "xf").ToList();
@@ -262,8 +260,9 @@ public static class XlsxWriter
             s.Merges.Count == 0 ? null : new XElement(Main + "mergeCells", new XAttribute("count", s.Merges.Count),
                 s.Merges.Select(m => new XElement(Main + "mergeCell", new XAttribute("ref", m)))),
             s.Conditions.Select(c => new XElement(Main + "conditionalFormatting", new XAttribute("sqref", c.Range),
-                new XElement(Main + "cfRule", new XAttribute("type", "expression"), new XAttribute("dxfId", (int)c.Look),
-                    new XAttribute("priority", priority++), new XElement(Main + "formula", c.Formula)))),
+                new XElement(Main + "cfRule", new XAttribute("type", "cellIs"), new XAttribute("dxfId", (int)c.Look),
+                    new XAttribute("priority", priority++), new XAttribute("operator", c.Operator),
+                    c.Values.Select(v => new XElement(Main + "formula", v))))),
             new XElement(Main + "pageMargins", new XAttribute("left", 0.3), new XAttribute("right", 0.3), new XAttribute("top", 0.5),
                 new XAttribute("bottom", 0.5), new XAttribute("header", 0.3), new XAttribute("footer", 0.3)),
             new XElement(Main + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", "landscape"),

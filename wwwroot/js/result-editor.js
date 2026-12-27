@@ -15,7 +15,7 @@ function sheetItems(t) {
 const FMT_COLORS = ['red', 'orange', 'yellow', 'green', 'blue'];
 const FMT_CLASSES = FMT_COLORS.map(c => 'fmt-' + c);
 
-/** The class of the first colour rule that matches v as a percentage of max (same test as the Excel file). */
+/** The class of the first colour rule that matches v as a percentage of max (web page only). */
 function shade(rules, v, max) {
   if (!(max > 0) || v === '' || v === null || v === undefined || !Number.isFinite(+v)) return '';
   const p = +v * 100;
@@ -105,7 +105,7 @@ async function resultEditor(id) {
     }, 1500);
   }
 
-  /** Before downloading: the assistant's pending changes must be accepted or undone. */
+  /** Before leaving the marks tab or downloading: the assistant's pending changes must be accepted or undone. */
   async function settle() {
     if (!hold.pending) return true;
     const c = await ui.choice('The assistant changed the sheet and you have not decided on it yet.',
@@ -199,19 +199,6 @@ async function resultEditor(id) {
           `<button class="tab ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}
       </div>
       <div id="body"></div>`;
-    if (hold.pending) setStatus('Waiting for you to accept or undo the assistant\'s changes', 'dirty');
-    else if (dirty) setStatus('Unsaved changes', 'dirty');
-    body();
-  }
-
-  /** Works out the result sheets from what is on screen, including changes that are not accepted or saved yet. */
-  let calcRun = 0;
-  async function loadCalc() {
-    const run = ++calcRun;
-    const ids = r.students.map(s => s.cid);
-    const result = await api.send('POST', `/api/results/${id}/preview`, r.students);
-    if (run !== calcRun) return;   // a newer request is on its way
-    calc = result; calcIds = ids;
     body();
   }
 
@@ -351,7 +338,7 @@ async function resultEditor(id) {
   const ctx = window.SheetCtx = {
     id, r, items, hold, hl, newCid,
     get editCount() { return edits; },
-    rerender() { if (isMarks(tab)) body(); else loadCalc().catch(err => ui.error(err)); },
+    rerender() { if (isMarks(tab)) body(); },
     markDirty, save,
     snapshot() { return JSON.parse(JSON.stringify(r.students)); },
     restore(snap) { r.students.splice(0, r.students.length, ...snap); hl.clear(); ctx.rerender(); },
@@ -417,7 +404,7 @@ async function resultEditor(id) {
     const pct = (i, f, v) => `<input type="number" min="0" max="100" step="any" data-i="${i}" data-k="${f}" value="${v ?? ''}" aria-label="Percentage"><span>%</span>`;
     const draw = () => {
       d.innerHTML = `<div class="modal-in"><h2>Highlighting rules</h2>
-        <p>Each mark and total is compared with its maximum. The first matching rule wins. Used on this sheet and in its Excel file.</p>
+        <p>Each mark and total is compared with its maximum. The first matching rule wins. Used on this screen only; the Excel file keeps the official formatting.</p>
         <div class="fmt-rules">${rules.map((x, i) => `<div class="fmt-rule">
           <select data-i="${i}" data-k="op" aria-label="Condition">${opts([['below', 'Below'], ['atleast', 'At least'], ['between', 'Between']], x.op)}</select>
           ${pct(i, 'from', x.from)}${x.op === 'between' ? '<span>and</span>' + pct(i, 'to', x.to) : ''}
@@ -502,14 +489,15 @@ async function resultEditor(id) {
           break;
         case 'tab': {
           if (b.dataset.tab === tab) break;
-          // Pending assistant changes stay pending, so the teacher can check them on every sheet first.
-          if (isMarks(tab) && !hold.pending) await save();
+          if (isMarks(tab)) { if (!await settle()) break; await save(); }
           tab = b.dataset.tab;
-          calc = null; shell();
           if (!isMarks(tab)) {
-            try { await loadCalc(); }
+            calc = null; shell();
+            const ids = r.students.map(s => s.cid);
+            try { calc = await api.get(`/api/results/${id}/preview`); calcIds = ids; }
             catch (err) { tab = TABS[0][0]; shell(); throw err; }
           }
+          shell();
           break;
         }
       }
